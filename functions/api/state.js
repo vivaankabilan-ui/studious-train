@@ -1,3 +1,26 @@
+// Keep this small, local rule set identical in the browser and the Pages function.
+const ptStrongWords = new Set(('idiot idiots idiotic stupid stupidity plonker plonkers fuck fucks fucked fucking fucker fuckers motherfucker motherfuckers motherfucking fuckoff fuckyou fuk fck wtf stfu shit shits shitting shitty bullshit horseshit shite bitch bitches bitching bitchy bastard bastards asshole assholes arsehole arseholes dickhead dickheads dick dicks cunt cunts twat wanker wankers cock cocksucker pussy pussies slut sluts whore whores piss pissed pissing prick pricks douchebag dumbass jackass goddamn damn ass crap bollocks merde putain pute putes connard connards connasse salope salopes enculé enculer bordel foutre foutu batard filsdepute nique niquer niquetamere ntm fdp tagueule'+' scheisse scheiss arschloch fick ficken hurensohn wichser mierda joder puta puto cabron gilipollas').normalize('NFKD').replace(/\p{M}/gu,'').split(' '));
+function ptSwear(text){
+ const clean=String(text??'').normalize('NFKD').toLowerCase().replace(/[\p{M}\p{Cf}]/gu,'').replace(/ß/g,'ss').replace(/!(?![a-z])/g,' ').replace(/[013457@$!]/g,c=>({'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t','@':'a','$':'s','!':'i'})[c]);
+ if((String(text).match(/[\p{L}]+/gu)||[]).some(w=>ptStrongWords.has(w.toLowerCase())))return true;
+ const words=clean.match(/[a-z]+/g)||[];
+ for(let i=0;i<words.length;i++){
+  let token='';
+  for(let j=i;j<Math.min(i+16,words.length);j++){
+   token+=words[j];
+   if(token.length>48)break;
+   if(j>i && token.length<4 && words[i].length>1)continue;
+   if(/^n+[i!]+g{2,}(?:a+|e+r+|a+h+|u+h+|e+r+z+)[sz]?$/.test(token))return true;
+   if(/^(?:i+d+i+o+t+|s+t+u+p+i+d+|p+l+o+n+k+e+r+)s?$/.test(token))return true;
+   const reduced=token.replace(/(.)\1+/g,'$1');
+   if(ptStrongWords.has(token)||ptStrongWords.has(reduced)||ptStrongWords.has(token.replace(/(.)\1{2,}/g,'$1$1')))return true;
+  }
+ }
+ if(/\bn[i1!]*[i1!*]+[g9*]{2,}(?:[ae*]+r?|uh)[sz]?\b/i.test(String(text)))return true;
+ return /\b(?:f\*{1,3}k|f\*ck|sh\*t|b\*tch|a\*\*hole)\b/i.test(String(text));
+}
+function ptCleanChat(text){return ptSwear(text)?'[Message hidden for language]':String(text??'')}
+
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "no-store"
@@ -78,7 +101,7 @@ function safeId(prefix, value) {
   return `${prefix}_${String(value || "").replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 }
 
-async function clearTables(db) {
+function queueTableClears(db,writes) {
   const tables = [
     "notification_states",
     "messages",
@@ -95,7 +118,7 @@ async function clearTables(db) {
     "users"
   ];
   for (const table of tables) {
-    await db.prepare(`DELETE FROM ${table}`).run();
+    writes.push(db.prepare(`DELETE FROM ${table}`));
   }
 }
 
@@ -142,7 +165,8 @@ async function ensureMessagingTables(db) {
 }
 
 async function saveState(db, state) {
-  await clearTables(db);
+  const writes=[];
+  queueTableClears(db,writes);
 
   const clients = Object.values(state.clients || {});
   const workers = Object.values(state.workers || {});
@@ -153,7 +177,7 @@ async function saveState(db, state) {
   const parentEvents = Array.isArray(state.parentEvents) ? state.parentEvents : [];
 
   for (const client of clients) {
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT INTO users (id, role, name, email, phone, language, location, status, password_hash, password_salt, email_verification_code, email_verification_sent_at, email_verified_at, created_at, updated_at)
        VALUES (?, 'client', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
     ).bind(
@@ -169,9 +193,9 @@ async function saveState(db, state) {
       client.emailVerificationCode || "",
       client.emailVerificationSentAt || "",
       client.emailVerifiedAt || ""
-    ).run();
+    ));
 
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT INTO client_profiles (user_id, preferred_currency, services_looking_for, default_location)
        VALUES (?, ?, ?, ?)`
     ).bind(
@@ -179,21 +203,21 @@ async function saveState(db, state) {
       client.preferredCurrency || "USD",
       JSON.stringify(client.typicalServices || []),
       client.location || ""
-    ).run();
+    ));
   }
 
   for (const client of clients) {
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT OR REPLACE INTO notification_states (user_id, role, last_seen_at)
        VALUES (?, 'client', ?)`
     ).bind(
       client.id,
       client.notificationSeenAt || ""
-    ).run();
+    ));
   }
 
   for (const worker of workers) {
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT INTO users (id, role, name, email, phone, language, location, status, password_hash, password_salt, email_verification_code, email_verification_sent_at, email_verified_at, created_at, updated_at)
        VALUES (?, 'worker', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
     ).bind(
@@ -209,10 +233,10 @@ async function saveState(db, state) {
       worker.emailVerificationCode || "",
       worker.emailVerificationSentAt || "",
       worker.emailVerifiedAt || ""
-    ).run();
+    ));
 
     const parent = parents.find((item) => item.email === worker.parentEmail || item.linkedWorkerId === worker.id);
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT INTO worker_profiles (
         user_id, photo_url, bio, age, school, parent_email, parent_confirmed, parent_user_id, services_offered, certifications, verified, parent_verification_code, parent_verification_sent_at, parent_verified_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -231,21 +255,21 @@ async function saveState(db, state) {
       worker.parentVerificationCode || "",
       worker.parentVerificationSentAt || "",
       worker.parentVerifiedAt || ""
-    ).run();
+    ));
   }
 
   for (const worker of workers) {
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT OR REPLACE INTO notification_states (user_id, role, last_seen_at)
        VALUES (?, 'worker', ?)`
     ).bind(
       worker.id,
       worker.notificationSeenAt || ""
-    ).run();
+    ));
   }
 
   for (const parent of parents) {
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT INTO users (id, role, name, email, phone, language, location, status, password_hash, password_salt, email_verification_code, email_verification_sent_at, email_verified_at, created_at, updated_at)
        VALUES (?, 'parent', ?, ?, '', 'English', '', 'active', ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
     ).bind(
@@ -257,22 +281,22 @@ async function saveState(db, state) {
       parent.emailVerificationCode || "",
       parent.emailVerificationSentAt || "",
       parent.emailVerifiedAt || ""
-    ).run();
+    ));
 
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT INTO parent_profiles (user_id, linked_worker_id, read_only_access, notification_email)
        VALUES (?, ?, 1, ?)`
     ).bind(
       parent.id,
       parent.linkedWorkerId || "",
       parent.email || ""
-    ).run();
+    ));
   }
 
   const ratingRows = [];
 
   for (const job of jobs) {
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT INTO jobs (
         id, client_id, title, category, description, location, job_date,
         pay_amount, pay_type, currency, estimated_hours, negotiable,
@@ -294,10 +318,10 @@ async function saveState(db, state) {
       normalizeJobStatus(job.status),
       job.createdAt || new Date().toISOString(),
       job.updatedAt || job.createdAt || new Date().toISOString()
-    ).run();
+    ));
 
     for (const application of job.applications || []) {
-      await db.prepare(
+      writes.push(db.prepare(
         `INSERT INTO job_applications (
           id, job_id, worker_id, status, amount_offered, currency, pay_type, client_note, worker_note, applied_at, responded_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -305,19 +329,19 @@ async function saveState(db, state) {
         safeId("app", `${job.id}_${application.workerId}`),
         job.id,
         application.workerId,
-        normalizeApplicationStatus(application.status),
+        application.status==="Canceled"?"withdrawn":normalizeApplicationStatus(application.status),
         application.amount == null ? null : Number(application.amount),
         application.currency || job.currency || "USD",
         normalizePayType(application.payType || job.payType),
         application.clientNote || "",
         application.workerNote || "",
         application.appliedAt || new Date().toISOString(),
-        application.acceptedAt || application.respondedAt || null
-      ).run();
+        application.respondedAt || application.acceptedAt || null
+      ));
     }
 
     if (job.acceptedWorkerId || normalizeJobStatus(job.status) !== "open") {
-      await db.prepare(
+      writes.push(db.prepare(
         `INSERT OR REPLACE INTO job_assignments (
           id, job_id, worker_id, accepted_by_client_id, accepted_at, job_carried_out,
           completion_status, completed_at, completion_reviewed_at, completion_note
@@ -333,7 +357,7 @@ async function saveState(db, state) {
         job.completedAt || null,
         job.completedAt || null,
         job.completionNote || ""
-      ).run();
+      ));
     }
 
     if (job.acceptedWorkerId && Array.isArray(workers)) {
@@ -408,7 +432,7 @@ async function saveState(db, state) {
       conversationId: conversation.id,
       senderId: message.senderId,
       senderRole,
-      content: String(message.content || ""),
+      content: ptCleanChat(message.content),
       createdAt: message.createdAt || new Date().toISOString()
     };
     messageRows.push(normalized);
@@ -418,7 +442,7 @@ async function saveState(db, state) {
   }
 
   for (const conversation of conversationRows) {
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT OR REPLACE INTO conversations (
         id, job_id, client_id, worker_id, created_at, updated_at, client_last_read_at, worker_last_read_at, last_message_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -432,11 +456,11 @@ async function saveState(db, state) {
       conversation.clientLastReadAt || null,
       conversation.workerLastReadAt || null,
       conversation.lastMessageAt || null
-    ).run();
+    ));
   }
 
   for (const message of messageRows) {
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT OR REPLACE INTO messages (id, conversation_id, sender_id, sender_role, content, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`
     ).bind(
@@ -446,7 +470,7 @@ async function saveState(db, state) {
       message.senderRole,
       message.content,
       message.createdAt
-    ).run();
+    ));
   }
 
   for (const worker of workers) {
@@ -454,7 +478,7 @@ async function saveState(db, state) {
     const count = workerRatings.length;
     const average = count ? workerRatings.reduce((sum, rating) => sum + Number(rating.stars || 0), 0) / count : 0;
 
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT INTO worker_rating_summary (worker_id, rating_count, rating_average, is_public, updated_at)
        VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`
     ).bind(
@@ -462,7 +486,7 @@ async function saveState(db, state) {
       count,
       Number(average.toFixed(2)),
       toSqlBool(count >= 5)
-    ).run();
+    ));
 
     for (const rating of workerRatings) {
       ratingRows.push({
@@ -478,7 +502,7 @@ async function saveState(db, state) {
   }
 
   for (const rating of ratingRows) {
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT OR REPLACE INTO ratings (id, worker_id, client_id, job_id, stars, comment, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).bind(
@@ -489,12 +513,12 @@ async function saveState(db, state) {
       rating.stars,
       rating.comment,
       rating.createdAt
-    ).run();
+    ));
   }
 
   for (const worker of workers) {
     for (const nextTime of worker.nextTimes || []) {
-      await db.prepare(
+      writes.push(db.prepare(
         `INSERT INTO activity_log (id, user_id, role, action_type, entity_type, entity_id, metadata, created_at)
          VALUES (?, ?, 'worker', 'next_timed', 'job', ?, ?, ?)`
       ).bind(
@@ -503,12 +527,12 @@ async function saveState(db, state) {
         nextTime.jobId,
         JSON.stringify({ clientId: nextTime.clientId }),
         nextTime.createdAt || new Date().toISOString()
-      ).run();
+      ));
     }
   }
 
   for (const event of parentEvents) {
-    await db.prepare(
+    writes.push(db.prepare(
       `INSERT INTO activity_log (id, user_id, role, action_type, entity_type, entity_id, metadata, created_at)
        VALUES (?, ?, 'parent', ?, 'worker', ?, ?, ?)`
     ).bind(
@@ -518,8 +542,9 @@ async function saveState(db, state) {
       event.workerId,
       JSON.stringify({ message: event.message, eventType: event.type }),
       event.createdAt || new Date().toISOString()
-    ).run();
+    ));
   }
+  await db.batch(writes);
 }
 
 function createEmptyState() {
@@ -583,7 +608,7 @@ async function loadState(db) {
       conversationId: message.conversation_id,
       senderId: message.sender_id,
       senderRole: message.sender_role || "client",
-      content: message.content,
+      content: ptCleanChat(message.content),
       createdAt: message.created_at || ""
     };
     messagesByConversation.get(conversation.id).push(normalized);
@@ -696,7 +721,8 @@ async function loadState(db) {
       amount: row.amount_offered == null ? null : Number(row.amount_offered),
       currency: row.currency || "USD",
       payType: row.pay_type === "hourly" ? "Hourly" : "Fixed",
-      status: row.status === "accepted" ? "Accepted" : row.status === "denied" ? "Not selected" : row.status === "next_timed" ? "Next timed" : "Applied",
+      status: row.status === "accepted" ? "Accepted" : row.status === "denied" ? "Denied" : row.status==="withdrawn"?"Canceled": "Applied",
+      respondedAt:row.responded_at || undefined,
       appliedAt: row.applied_at,
       acceptedAt: row.responded_at || undefined
     });
@@ -722,6 +748,8 @@ async function loadState(db) {
       location: job.location || "",
       status: job.status === "in_progress" ? "In Progress" : job.status === "completed" ? "Completed" : job.status === "canceled" ? "Canceled" : job.status === "disputed" ? "Disputed" : "Open",
       acceptedWorkerId: workerId || undefined,
+      jobCarriedOut:assignment?.job_carried_out==null?null:fromSqlBool(assignment.job_carried_out),
+      completionNote:assignment?.completion_note || "",
       createdAt: job.created_at,
       completedAt: assignment?.completed_at || job.completed_at || undefined,
       ratingSubmitted: job.status === "completed" ? true : undefined,
@@ -783,6 +811,33 @@ export async function onRequest(context) {
     if (request.method === "POST") {
       const state = await request.json();
       validateStateNames(state);
+      for(const worker of Object.values(state.workers || {})){
+        const draft=!worker.name && worker.age===0;
+        if(draft || (Number.isInteger(worker.age)&&worker.age>=13&&worker.age<=18))continue;
+        // Older versions converted ranges to numbers, including adult ages.
+        // Let unrelated saves preserve those records until the profile is edited.
+        const old=await env.DB.prepare("SELECT age FROM worker_profiles WHERE user_id=?").bind(worker.id).first();
+        if(!old || old.age!==worker.age || worker.age===0)
+          return jsonResponse({error:"Student age must be an integer from 13 to 18."},{status:400});
+      }
+      for(const job of state.jobs||[]){
+        if(job.status!=="Canceled")continue;
+        const chat=(state.conversations||[]).find(c=>c.jobId===job.id&&c.clientId===job.clientId&&c.workerId===job.acceptedWorkerId);
+        const note=String(job.completionNote||"").trim();
+        const msg=chat&&(state.messages||[]).find(m=>m.conversationId===chat.id&&m.id==="cancel_"+chat.id);
+        if(!/(?:\p{L}[^\p{L}]*){3}/u.test(note)||note.length>350||ptSwear(note)||!msg||ptSwear(msg.content)||msg.senderRole!==(msg.senderId===job.clientId?"client":"worker")||![job.clientId,job.acceptedWorkerId].includes(msg.senderId)||!String(msg.content).includes(note))
+          return jsonResponse({error:"A cancellation needs a reason and a message to the other party."},{status:400});
+      }
+      // Refuse stale snapshots that would undo a previously saved decision.
+      const currentJobs=new Map((state.jobs||[]).map(j=>[j.id,j]));
+      const prior=await env.DB.prepare("SELECT id AS job_id, NULL AS worker_id FROM jobs WHERE status='canceled' UNION ALL SELECT job_id,worker_id FROM job_applications WHERE status='denied'").all();
+      for(const row of prior.results){
+        const incoming=currentJobs.get(row.job_id);
+        const preserved=row.worker_id
+          ? incoming?.applications?.some(a=>a.workerId===row.worker_id&&normalizeApplicationStatus(a.status)==='denied')
+          : incoming?.status==='Canceled';
+        if(!preserved)return jsonResponse({error:"Booking changed. Refresh before saving."},{status:409});
+      }
       await saveState(env.DB, state);
       return jsonResponse({ ok: true });
     }
@@ -843,3 +898,4 @@ function validateStateNames(state) {
     }
   }
 }
+

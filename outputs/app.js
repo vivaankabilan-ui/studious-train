@@ -1,5 +1,82 @@
+// Keep this small, local rule set identical in the browser and the Pages function.
+const ptStrongWords = new Set(('idiot idiots idiotic stupid stupidity plonker plonkers fuck fucks fucked fucking fucker fuckers motherfucker motherfuckers motherfucking fuckoff fuckyou fuk fck wtf stfu shit shits shitting shitty bullshit horseshit shite bitch bitches bitching bitchy bastard bastards asshole assholes arsehole arseholes dickhead dickheads dick dicks cunt cunts twat wanker wankers cock cocksucker pussy pussies slut sluts whore whores piss pissed pissing prick pricks douchebag dumbass jackass goddamn damn ass crap bollocks merde putain pute putes connard connards connasse salope salopes enculé enculer bordel foutre foutu batard filsdepute nique niquer niquetamere ntm fdp tagueule'+' scheisse scheiss arschloch fick ficken hurensohn wichser mierda joder puta puto cabron gilipollas').normalize('NFKD').replace(/\p{M}/gu,'').split(' '));
+function ptSwear(text){
+ const clean=String(text??'').normalize('NFKD').toLowerCase().replace(/[\p{M}\p{Cf}]/gu,'').replace(/ß/g,'ss').replace(/!(?![a-z])/g,' ').replace(/[013457@$!]/g,c=>({'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t','@':'a','$':'s','!':'i'})[c]);
+ if((String(text).match(/[\p{L}]+/gu)||[]).some(w=>ptStrongWords.has(w.toLowerCase())))return true;
+ const words=clean.match(/[a-z]+/g)||[];
+ for(let i=0;i<words.length;i++){
+  let token='';
+  for(let j=i;j<Math.min(i+16,words.length);j++){
+   token+=words[j];
+   if(token.length>48)break;
+   if(j>i && token.length<4 && words[i].length>1)continue;
+   if(/^n+[i!]+g{2,}(?:a+|e+r+|a+h+|u+h+|e+r+z+)[sz]?$/.test(token))return true;
+   if(/^(?:i+d+i+o+t+|s+t+u+p+i+d+|p+l+o+n+k+e+r+)s?$/.test(token))return true;
+   const reduced=token.replace(/(.)\1+/g,'$1');
+   if(ptStrongWords.has(token)||ptStrongWords.has(reduced)||ptStrongWords.has(token.replace(/(.)\1{2,}/g,'$1$1')))return true;
+  }
+ }
+ if(/\bn[i1!]*[i1!*]+[g9*]{2,}(?:[ae*]+r?|uh)[sz]?\b/i.test(String(text)))return true;
+ return /\b(?:f\*{1,3}k|f\*ck|sh\*t|b\*tch|a\*\*hole)\b/i.test(String(text));
+}
+function ptCleanChat(text){return ptSwear(text)?'[Message hidden for language]':String(text??'')}
+function ptCustomList(data){
+ const ids=data.getAll('services');
+ const custom=ids.includes('__other__')?String(data.get('customService')||'').split(/[,\n]/).map(x=>x.trim().replace(/\s+/g,' ')).filter(x=>x&&x!=='__other__'):[];
+ if(ids.includes('__other__')&&!custom.length)return [];
+ const result=[];
+ for(const item of [...ids.filter(s=>s!=='__other__'),...custom]){
+  if(!result.some(s=>s.toLowerCase()===item.toLowerCase()))result.push(categories.find(s=>s.toLowerCase()===item.toLowerCase())||item);
+ }
+ return result;
+}
+function ptCustomEditor(items){
+ return `<div class="more-service-card" ${hasOtherService(items)?'':'hidden'}><label><span>Other jobs or skills</span><textarea name="customService" maxlength="300" rows="2" placeholder="Bike repairs, photography, piano lessons">${escapeHtml(customServicesValue(items))}</textarea><small>Separate multiple skills with commas.</small></label></div>`;
+}
+function ptProfileLayout(){
+ const form=document.querySelector('form[data-form$="-details"]');
+ if(!form)return;
+ const student=form.dataset.form==='worker-details';
+ const other=form.querySelector('[value="__other__"]');
+ const box=form.querySelector('.more-service-card');
+ const update=()=>{box.hidden=!other.checked;box.querySelector('textarea').required=other.checked};
+ other.addEventListener('change',update);update();
+ const panel=form.closest('.form-page');
+ panel.classList.add('profile-edit');
+ const make=(title,open=false)=>{
+  const d=document.createElement('details');d.className='profile-group';d.open=open;
+  d.innerHTML='<summary>'+title+'</summary><div class="profile-inside"></div>';
+  form.insertBefore(d,form.querySelector('.form-actions'));
+  return d.lastElementChild;
+ };
+ const edit=routeMeta.mode==='edit';
+ const grid=form.querySelector('.onboarding-grid');
+ const personal=make('About you',!edit),offer=make(student?'Skills & services':'Help you need',edit),contact=make('Contact & location');
+ const photo=form.querySelector('.photo-uploader');if(photo)personal.append(photo);
+ for(const field of [...grid.children]){
+  const name=field.querySelector('input,select')?.name;
+  (['name','surname','age','languages'].includes(name)?personal:contact).append(field);
+ }
+ const about=form.querySelector('textarea[name="bio"],textarea[name="about"]');
+ personal.append(about.closest('label'));
+ offer.append(form.querySelector(':scope > fieldset'),box);
+ const skills=form.querySelector('[name="certifications"]');
+ if(skills)offer.append(skills.closest('label'));
+ (grid.closest('.worker-profile-row')||grid).remove();
+ form.addEventListener('invalid',event=>{const d=event.target.closest('details');if(d)d.open=true},true);
+ form.querySelectorAll('details').forEach(d=>d.ontoggle=()=>{if(d.open)form.querySelectorAll('details').forEach(other=>{if(d!==other&&other.open&&!other.querySelector(':invalid'))other.open=false})});
+}
+function ptOtherBinding(){
+ const form=document.querySelector('#postJobForm');
+ if(!form)return;
+ const type=form.elements.category,field=form.elements.otherJob;
+ const sync=()=>{const show=type.value==='__other__';field.closest('label').hidden=!show;field.disabled=!show;field.required=show};
+ type.addEventListener('change',sync);sync();
+ field.oninput=()=>field.setCustomValidity('');
+}
+
 const STORAGE_KEY = "partime-marketplace-state-v2";
-const TODAY = "2026-07-04";
+function postingDate(){const now=new Date();return new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10)}
 
 const categories = [
   "Lawn Care",
@@ -30,16 +107,7 @@ const AUTH_EMAIL_ENDPOINT = "/api/auth-email";
 const FEEDBACK_EMAIL_ENDPOINT = "/api/feedback";
 const SESSION_KEY = "partime-auth-session-v1";
 const ONBOARDING_EXPIRES_IN_MS = 30 * 60 * 1000;
-const AGE_RANGE_OPTIONS = [
-  { value: "Under 18", label: "Under 18" },
-  { value: "18-24", label: "18-24" },
-  { value: "25-34", label: "25-34" },
-  { value: "35-44", label: "35-44" },
-  { value: "45-54", label: "45-54" },
-  { value: "55-64", label: "55-64" },
-  { value: "65+", label: "65+" }
-];
-
+const WORKER_AGES = [13,14,15,16,17,18];
 const blockedNameWords = [
   "admin",
   "administrator",
@@ -312,27 +380,6 @@ function userPostalCode(user) {
 function userDisplayName(user) {
   const info = onboardingInfo(user);
   return info.preferredName || user?.name || user?.email || "";
-}
-
-function ageRangeToNumericAge(range) {
-  switch (String(range || "")) {
-    case "Under 18":
-      return 17;
-    case "18-24":
-      return 18;
-    case "25-34":
-      return 25;
-    case "35-44":
-      return 35;
-    case "45-54":
-      return 45;
-    case "55-64":
-      return 55;
-    case "65+":
-      return 65;
-    default:
-      return 17;
-  }
 }
 
 async function sendVerificationEmail({ to, code, role }) {
@@ -636,7 +683,7 @@ function normalizeMessagingState() {
       conversationId: String(message.conversationId),
       senderId: String(message.senderId),
       senderRole: message.senderRole || "",
-      content: String(message.content),
+      content: ptCleanChat(message.content),
       createdAt: message.createdAt || new Date().toISOString()
     }));
 
@@ -717,7 +764,8 @@ function conversationPreview(conversation, sessionRole, sessionUserId) {
   if (!messages.length) return "Say hello to open the conversation.";
   const latest = messages[messages.length - 1];
   const senderLabel = latest.senderId === sessionUserId ? "You" : sessionRole === "client" ? "Student" : "Client";
-  const preview = latest.content.length > 70 ? `${latest.content.slice(0, 67)}…` : latest.content;
+  const text=ptCleanChat(latest.content);
+  const preview=text.length>70?text.slice(0,67)+'…':text;
   return `${senderLabel}: ${preview}`;
 }
 
@@ -790,7 +838,9 @@ function syncMessagesPolling() {
   }
   if (shouldPoll && !messagesPollingTimer) {
     messagesPollingTimer = window.setInterval(async () => {
+      if(bookingBusy||document.querySelector(".booking-dialog"))return;
       const latest = await loadState();
+      if(bookingBusy||document.querySelector(".booking-dialog"))return;
       if (!latest) return;
       const currentStamp = JSON.stringify({
         conversations: state.conversations,
@@ -875,9 +925,9 @@ async function saveState() {
         body: snapshot
       })
     )
-    .catch(() => {});
+    .catch(() => false);
 
-  return saveQueue.catch(() => {});
+  return saveQueue;
 }
 
 function escapeHtml(value) {
@@ -1081,7 +1131,7 @@ function renderAvatar(worker, size = "") {
   const className = `avatar ${size}`.trim();
   return `
     <div class="${className}">
-      <img src="${escapeHtml(worker.photo)}" alt="${escapeHtml(worker.name)}" />
+      <img ${worker.photo ? `src="${escapeHtml(worker.photo)}"` : ""} alt="" />
       <span>${escapeHtml(initials(worker.name))}</span>
     </div>
   `;
@@ -1141,7 +1191,7 @@ function buildClientNotifications(client) {
 function buildWorkerNotifications(worker) {
   const seenAt = readNotificationSeenAt("worker", worker.id);
   const acceptedItems = state.jobs
-    .filter((job) => job.acceptedWorkerId === worker.id)
+    .filter((job) => job.acceptedWorkerId === worker.id && job.status!=="Canceled")
     .map((job) => {
       const client = getClient(job.clientId);
       const acceptedApplication = (job.applications || []).find((application) => application.workerId === worker.id && application.status === "Accepted");
@@ -1156,18 +1206,10 @@ function buildWorkerNotifications(worker) {
       };
     });
 
-  const nextTimedItems = (worker.nextTimes || []).map((item) => {
-    const client = getClient(item.clientId);
-    const job = state.jobs.find((entry) => entry.id === item.jobId);
-    return {
-      id: `worker-next-${item.jobId}-${item.clientId}-${item.createdAt}`,
-      title: `Next timed by ${client ? client.name : "a client"}`,
-      detail: job ? job.title : "Requested follow-up",
-      createdAt: item.createdAt,
-      unread: new Date(item.createdAt).getTime() > seenAt
-    };
+  const deniedItems=getApplicationsForWorker(worker.id).filter(({application})=>application.status==="Denied").map(({job,application})=>{
+   const when=application.respondedAt||application.appliedAt;
+   return {id:"denied-"+job.id,title:"Application declined",detail:job.title,createdAt:when,unread:Date.parse(when)>seenAt};
   });
-
   const ratingItems = (worker.ratings || []).map((rating) => ({
     id: `worker-rating-${rating.jobId}-${rating.clientId}-${rating.createdAt}`,
     title: `New ${starsText(rating.stars)} rating`,
@@ -1178,7 +1220,7 @@ function buildWorkerNotifications(worker) {
 
   const messageItems = buildMessageNotificationsForRole("worker", worker);
 
-  return [...acceptedItems, ...nextTimedItems, ...ratingItems, ...messageItems].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  return [...acceptedItems, ...deniedItems, ...ratingItems, ...messageItems].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
 function renderNotificationPanel(title, items, emptyMessage) {
@@ -1223,14 +1265,10 @@ function renderNotificationPanel(title, items, emptyMessage) {
   `;
 }
 
-function alreadyNextTimed(worker, clientId, jobId) {
-  return (worker.nextTimes || []).some((item) => item.clientId === clientId && item.jobId === jobId);
-}
-
 function sameDayConflict(workerId, candidateJob) {
   return getApplicationsForWorker(workerId).some(({ job, application }) => {
     const activeApplication = application.status === "Applied" || application.status === "Accepted";
-    return job.id !== candidateJob.id && job.date === candidateJob.date && job.status !== "Completed" && activeApplication;
+    return job.id !== candidateJob.id && job.date === candidateJob.date && !["Completed","Canceled"].includes(job.status) && activeApplication;
   });
 }
 
@@ -1311,36 +1349,22 @@ function navigate(nextView, meta = {}) {
 function render() {
   const app = document.querySelector("#app");
   app.innerHTML = `
-    ${renderHeader()}
+    ${ptNav()}
     <main>
-      ${renderView()}
+      ${ptScreen()}
     </main>
     ${renderProfileModal()}
   `;
   bindCommonEvents();
   bindViewEvents();
-  bindStepConnectorAnimations();
+  bindNeighbourhood();
+  ptBind();
+  ptProfileLayout();
+  ptOtherBinding();
+  bindDecisions();
+  const profile=document.querySelector('.profile-modal');
+  if(profile){profile.querySelector('.modal-close').focus();profile.onkeydown=e=>{if(e.key==='Escape')profile.querySelector('.modal-close').click()}}
   syncMessagesPolling();
-}
-
-function bindStepConnectorAnimations() {
-  const connectors = Array.from(document.querySelectorAll(".step-connector"));
-  if (!connectors.length) return;
-  if (!("IntersectionObserver" in window)) {
-    connectors.forEach((connector) => connector.classList.add("is-visible"));
-    return;
-  }
-  const observer = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add("is-visible");
-        observer.unobserve(entry.target);
-      });
-    },
-    { rootMargin: "0px 0px -18% 0px", threshold: 0.32 }
-  );
-  connectors.forEach((connector) => observer.observe(connector));
 }
 
 function renderProfileModal() {
@@ -1350,7 +1374,7 @@ function renderProfileModal() {
   return `
     <div class="modal-backdrop" data-action="close-profile">
       <section class="profile-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(worker.name)} profile">
-        <button class="modal-close" data-action="close-profile" aria-label="Close profile">x</button>
+        <button class="modal-close" data-action="close-profile" aria-label="Close profile">×</button>
         <div class="profile-modal-head">
           ${renderAvatar(worker, "large")}
           <div>
@@ -1359,60 +1383,190 @@ function renderProfileModal() {
             <span class="profile-rating">${escapeHtml(ratingSummary(worker))}</span>
           </div>
         </div>
-        <p>${escapeHtml(worker.bio)}</p>
-        <div class="profile-detail-grid">
-          <span><strong>Age</strong>${escapeHtml(worker.age)}</span>
-          <span><strong>School</strong>${escapeHtml(worker.school)}</span>
-          <span><strong>Location</strong>${escapeHtml(worker.location)}</span>
-          <span><strong>Language</strong>${escapeHtml(languageDisplay(worker.languages || worker.language))}</span>
-        </div>
-        <div class="profile-section">
-          <h3>Services</h3>
-          <div class="chip-row">${chipList(worker.services, "blue")}</div>
-        </div>
-        <div class="profile-section">
-          <h3>Certifications and skills</h3>
-          <div class="chip-row">${chipList(worker.certifications, "soft")}</div>
+        <div class="pt-profile-body">
+          <p class="pt-place">${[worker.location,languageDisplay(worker.languages||worker.language)].filter(Boolean).map(escapeHtml).join(" · ")}</p>
+          <p>${escapeHtml(worker.bio)}</p>
+          <h3>What I can help with</h3>
+          <div class="chip-row">${chipList(worker.services,"blue")}</div>
+          <details><summary>More about me</summary>
+            <p>${[worker.school,worker.age?worker.age+' years old':''].filter(Boolean).map(escapeHtml).join(" · ")}</p>
+            ${worker.certifications?.length?`<h3>Training & skills</h3><div class="chip-row">${chipList(worker.certifications,"soft")}</div>`:''}
+          </details>
         </div>
       </section>
     </div>
   `;
 }
 
-function renderHeader() {
-  const session = readSession();
-  return `
-    <header class="topbar">
-      <div class="brand-shell">
-        <button class="brand" type="button" data-action="toggle-logo-menu" aria-expanded="${logoMenuOpen ? "true" : "false"}" aria-label="Open ParTime menu">
-          <span class="brand-mark" aria-hidden="true">
-            <img src="/partime-overlap-logo.svg" alt="" />
-          </span>
-          <span>
-            <strong>ParTime</strong>
-            <small>Student services marketplace</small>
-          </span>
-        </button>
-        ${logoMenuOpen ? `
-          <div class="logo-menu" role="menu" aria-label="ParTime menu">
-            <button class="logo-menu-item" type="button" data-view="landing">Home page</button>
-            ${session
-              ? `
-                <button class="logo-menu-item" type="button" data-action="logout">Sign out</button>
-                <button class="logo-menu-item" type="button" data-view="settings">Settings</button>
-                <button class="logo-menu-item" type="button" data-view="review">Review</button>
-              `
-              : `
-                <button class="logo-menu-item" type="button" data-view="login">Sign in</button>
-              `}
-          </div>
-        ` : ""}
-      </div>
-      <div class="header-actions">
-        ${session ? `<button class="nav-link logout-link" data-action="logout">Log out</button>` : ""}
-      </div>
-    </header>
-  `;
+function ptHelp(title,description){
+ return `<details class="pt-help"><summary>${title}</summary><p>${description}</p></details>`;
+}
+function bookingParty(job,session){
+ return Boolean(job && session && job.status==='In Progress' && job.acceptedWorkerId &&
+  ((session.role==='worker' && job.acceptedWorkerId===session.id)||(session.role==='client' && job.clientId===session.id)));
+}
+function cancelLink(job){
+ return bookingParty(job,readSession())?`<button type="button" class="cancel-job" data-cancel="${escapeHtml(job.id)}">Cancel job</button>`:'';
+}
+function cancelText(job,session,reason){
+ const other=session.role==='client'?getWorker(job.acceptedWorkerId):getClient(job.clientId);
+ const actor=session.role==='client'?'client':'student';
+ const safeName=other?.name&&!ptSwear(other.name)?'Dear '+other.name:'Hello';
+ const title=ptSwear(job.title)?'your booking':'the booking for “'+job.title+'”';
+ return `${safeName},\n\nWe regret to inform you that the ${actor} has cancelled ${title} scheduled for ${formatDate(job.date)}.\n\nReason provided: ${reason.trim()}\n\nThe booking is now closed. We apologise for any inconvenience and thank you for your understanding.\n\nKind regards,\nParTime`;
+}
+function reasonIssue(value){
+ const reason=value.trim();
+ if(reason.length>350||!/(?:\p{L}[^\p{L}]*){3}/u.test(reason))return 'Please give a brief reason for cancelling.';
+ return ptSwear(reason)?'Please rephrase your reason without offensive language.':'';
+}
+function cancelBooking(job,session,reason){
+ if(!bookingParty(job,session)||reasonIssue(reason))throw Error('Invalid cancellation');
+ const content=cancelText(job,session,reason);
+ if(ptSwear(content))throw Error('Please rephrase the reason.');
+ const chat=ensureConversationForJob(job),now=new Date().toISOString();
+ const app=job.applications.find(a=>a.workerId===job.acceptedWorkerId);
+ if(!app)throw Error('Missing application');
+ job.status='Canceled';job.jobCarriedOut=false;
+ job.completionNote=reason.trim();
+ app.status='Canceled';app.respondedAt=now;
+ state.messages.push({id:'cancel_'+chat.id,conversationId:chat.id,senderId:session.id,senderRole:session.role,content,createdAt:now});
+ chat.updatedAt=chat.lastMessageAt=now;
+ chat[session.role==='worker'?'workerLastReadAt':'clientLastReadAt']=now;
+ return chat.id;
+}
+function denyStudent(job,workerId,session){
+ const app=job?.applications.find(a=>a.workerId===workerId);
+ if(session?.role!=='client'||job?.clientId!==session.id||job.status!=='Open'||app?.status!=='Applied')throw Error('Invalid application');
+ app.status='Denied';app.respondedAt=new Date().toISOString();
+}
+let bookingBusy=false;
+async function commitDecision(change){
+ if(bookingBusy)throw Error('Please wait.');
+ bookingBusy=true;
+ const before=JSON.stringify(state);
+ try{
+  const result=change();
+  const response=await saveState();
+  if(response===false||response?.ok===false)throw Error('Could not save this decision.');
+  return result;
+ }catch(error){
+  state=JSON.parse(before);
+  try{localStorage.setItem(STORAGE_KEY,before)}catch{}
+  throw error;
+ }finally{bookingBusy=false}
+}
+function showCancel(job){
+ const session=readSession();
+ if(!bookingParty(job,session)||document.querySelector('.booking-dialog'))return;
+ const dialog=document.createElement('dialog');
+ dialog.className='booking-dialog';
+ dialog.setAttribute('aria-labelledby','booking-title');
+ dialog.innerHTML=`<form><h2 id="booking-title">Cancel this job?</h2>
+ <p><strong>${escapeHtml(job.title)}</strong> · ${formatDate(job.date)}</p>
+ <label>Reason for cancelling<textarea required maxlength="350" rows="3" placeholder="For example, my school schedule has changed."></textarea></label>
+ <small>Your reason will be shared in the job chat. Leave out private details.</small>
+ <details open><summary>Message to the ${session.role==='worker'?'client':'student'}</summary><p class="cancel-copy"></p></details>
+ <p role="alert"></p><div><button type="button" class="secondary">Keep job</button><button class="cancel-job" type="submit">Cancel &amp; send</button></div></form>`;
+ document.body.append(dialog);
+ const form=dialog.querySelector('form'),reason=form.querySelector('textarea'),send=form.querySelector('[type=submit]'),keep=form.querySelector('[type=button]'),error=form.querySelector('[role=alert]');
+ const refresh=()=>{
+  const issue=reasonIssue(reason.value);
+  error.textContent=reason.value?issue:'';
+  send.disabled=!!issue;
+  dialog.querySelector('.cancel-copy').textContent=cancelText(job,session,issue?'[Your reason]':reason.value);
+ };
+ reason.oninput=refresh;refresh();
+ keep.onclick=()=>dialog.close();
+ dialog.oncancel=e=>{if(bookingBusy)e.preventDefault()};
+ dialog.onclose=()=>dialog.remove();
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(reasonIssue(reason.value)||bookingBusy)return;
+  send.disabled=keep.disabled=reason.disabled=true;
+  let id;
+  try{id=await commitDecision(()=>cancelBooking(state.jobs.find(j=>j.id===job.id),readSession(),reason.value))}
+  catch{error.textContent='Cancellation was not confirmed. Check the booking before trying again.';send.disabled=keep.disabled=reason.disabled=false;return}
+  dialog.close();navigate('messages',{conversationId:id});
+  const stream=document.querySelector('.message-stream');if(stream)stream.scrollTop=stream.scrollHeight;
+ };
+ dialog.showModal();reason.focus();
+}
+function bindDecisions(){
+ document.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>showCancel(state.jobs.find(j=>j.id===b.dataset.cancel)));
+ document.querySelectorAll('[data-deny]').forEach(b=>b.onclick=async()=>{
+  if(bookingBusy)return;
+  b.disabled=true;
+  try{await commitDecision(()=>denyStudent(state.jobs.find(j=>j.id===b.dataset.deny),b.dataset.worker,readSession()))}
+  catch{b.disabled=false;b.textContent='Retry denial';return}
+  render();
+ });
+}
+
+function ptNav(){
+ const s=readSession();
+ const home=s?.role==='client'?'client-dashboard':'worker-dashboard';
+ const dashboard=s && (s.role==='worker'?getWorker(s.id):getClient(s.id));
+ return `<header class="topbar pt-nav">
+ <button class="pt-logo" data-view="landing" aria-label="ParTime home">ParTime<i>/</i></button>
+ <nav aria-label="Main navigation">${dashboard?
+ `<button data-view="${home}">Dashboard</button><button data-action="open-messages">Messages</button><button data-action="open-notifications">Updates</button><button data-view="settings">Settings</button><button data-action="logout">Sign out</button>`:
+ view==='login'?`<button data-view="create-account" class="primary">Create account ↗</button>`:`<button data-view="login" class="primary">Sign in ↗</button>`}
+ </nav></header>`;
+}
+function ptScreen(){
+ const page=renderView();
+ if(view==='landing')return page;
+ const auth=['create-account','login','forgot-password'].includes(view);
+ const signup=view.startsWith('onboard-');
+ let stage=page.includes('-details"')?2:page.includes('-verify"')?1:0;
+ const rail=signup && routeMeta.mode!=='edit'?`<ol class="pt-rail" aria-label="Account setup">${['Account','Email check','Profile'].map((s,i)=>`<li ${stage===i?'aria-current="step"':''} class="${i<=stage?'done':''}">${i<stage?'✓ ':''}${s}</li>`).join('')}</ol>`:'';
+ const art=auth||(signup&&stage<2);
+ return `<div class="pt-app ${art?'pt-pair':''} ${view==='login'||view==='forgot-password'?'pt-evening':''}">
+ <div class="pt-page">${rail}${page}</div>
+ ${art?`<aside class="pt-scenery" aria-hidden="true">${ptPoster()}</aside>`:''}</div>`;
+}
+function ptDashIntro(client){
+ const labels=client?['Job posts','Post a job','Requests']:['Find work','Applications'];
+ return `<nav class="pt-shortcuts" aria-label="Dashboard sections">${labels.map((label,i)=>`<button type="button" data-section="${i}">${label} ↓</button>`).join('')}</nav>
+ ${client?ptHelp('How do I choose a student?','Check the requests under each post. Open a name to review the student’s skills. Accept one application to start a conversation. Deny closes that application immediately. Either party can cancel an accepted job and share the reason in chat. Approve completion only after the job is done.'):ptHelp('What happens when I apply?','Apply sends your profile to the client at the listed rate. Choose carefully, as an open application can block other jobs on that date. If accepted, you can message the client. Confirm the plan with a parent or trusted adult before going.')}`;
+}
+function ptSettings(){
+ const role=readSession()?.role;
+ return `<section class="settings-shell"><p class="eyebrow">Preferences</p><h1>Settings</h1>
+ <div class="settings-grid"><article class="panel"><h2>Motion</h2><p>Pause the cable car and moving illustrations. Your choice applies across ParTime on this device.</p><button type="button" id="pt-pref" class="secondary"></button></article>
+ <article class="panel"><h2>Your profile</h2><p>Update the services you ${role==='client'?'need':'offer'}, your languages and the area where you ${role==='client'?'hire':'work'}.</p><button class="primary" data-view="onboard-${role==='client'?'client':'worker'}" data-stage="details" data-mode="edit">Edit profile ↗</button></article>
+ <article class="panel"><h2>Feedback</h2><p>Tell the team where you got stuck or what would make your next visit easier.</p><button class="secondary" data-view="review">Give feedback</button></article></div></section>`;
+}
+function ptBind(){
+ const el=s=>document.querySelector(s);
+ const pref=el('#pt-pref');
+ function applyMotion(){
+  document.body.classList.toggle('pt-static',ptMotionPaused);
+  if(pref)pref.textContent=ptMotionPaused?'Enable animations':'Pause animations';
+  try{localStorage.setItem('pt-motion',String(ptMotionPaused))}catch{}
+ }
+ if(pref)pref.onclick=()=>{ptMotionPaused=!ptMotionPaused;applyMotion()};
+ el('#pt-pause')?.addEventListener('click',applyMotion);
+ document.body.classList.toggle('pt-static',ptMotionPaused);
+ if(pref)pref.textContent=ptMotionPaused?'Enable animations':'Pause animations';
+ const parts=document.querySelectorAll('.dashboard-shell > .dashboard-section,.dashboard-shell > .two-column > .panel');
+ document.querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>{
+  const target=parts[+b.dataset.section];
+  if(target){target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({behavior:ptMotionPaused?'instant':'smooth'})}
+ });
+ const form=el('#postJobForm');
+ if(form){
+  const f=form.elements;
+  const update=()=>{
+   const hourly=f.payType.value==='Hourly';
+   f.estimatedHours.closest('label').hidden=!hourly;
+   f.estimatedHours.disabled=!hourly;
+   const amount=Number(f.pay.value)*(hourly?Number(f.estimatedHours.value):1);
+   el('#pt-price').textContent=(hourly?'Estimated total · ':'Fixed total · ')+formatMoney(amount,f.currency.value);
+  };
+  form.addEventListener('input',update);form.addEventListener('change',update);update();
+ }
 }
 
 function renderView() {
@@ -1439,7 +1593,7 @@ function renderReviewPage() {
       <div class="feedback-card panel">
         <div class="feedback-copy">
           <p class="eyebrow">ParTime feedback</p>
-          <h1>Please review our website and share with us some feedback.</h1>
+          <h1>Share feedback</h1>
           <p class="muted">Your notes help make ParTime clearer, safer, and easier for the Ecolint - La Chataigneraie community to use.</p>
         </div>
         <form class="feedback-form" id="feedbackForm">
@@ -1496,7 +1650,7 @@ function renderNotificationsView() {
         <div>
           <p class="eyebrow">Notifications</p>
           <h1>Latest updates</h1>
-          <p class="muted">Your job requests, message alerts, ratings, and timing updates all live here.</p>
+          <p class="muted">Check application decisions, messages and ratings. Opening this screen marks updates as seen.</p>
         </div>
         <div class="section-actions">
           <button class="secondary small" type="button" data-action="go-back-from-notifications" data-return-to="${escapeHtml(returnTo)}">Back</button>
@@ -1542,197 +1696,176 @@ function renderNotificationsView() {
   `;
 }
 
-function renderSettings() {
-  return `
-    <section class="settings-shell">
-      <div class="section-heading">
-        <p class="eyebrow">App settings</p>
-        <h1>Settings</h1>
-        <p class="muted">A calmer corner for visual preferences, account tools, and small quality-of-life controls.</p>
-      </div>
-      <div class="settings-grid">
-        <article class="panel settings-card settings-card--mint">
-          <div class="panel-heading">
-            <h2>Visual mood</h2>
-            <span class="pill">Soft</span>
-          </div>
-          <p class="muted">Warm color palettes, compact layouts, and gentle motion all live here.</p>
-          <div class="settings-swatch-row" aria-hidden="true">
-            <span class="settings-swatch settings-swatch--green"></span>
-            <span class="settings-swatch settings-swatch--blue"></span>
-            <span class="settings-swatch settings-swatch--peach"></span>
-            <span class="settings-swatch settings-swatch--lavender"></span>
-          </div>
-        </article>
-        <article class="panel settings-card settings-card--blue">
-          <div class="panel-heading">
-            <h2>Account tools</h2>
-            <span class="pill">Secure</span>
-          </div>
-          <p class="muted">Password, language, location, and visibility controls stay close at hand.</p>
-          <div class="settings-chip-row">
-            <span class="pill tiny">Password</span>
-            <span class="pill tiny">Language</span>
-            <span class="pill tiny">Notifications</span>
-          </div>
-        </article>
-      </div>
-      <div class="action-row">
-        <button class="primary" data-view="landing">Home page</button>
-        <button class="secondary" data-view="login">Sign in</button>
-      </div>
-    </section>
-  `;
+function renderSettings(){return ptSettings()}
+const neighbourhoodJobs = [
+ ['Lawn Care','Give a garden a spring clean','Rake leaves, water the flower beds and tidy the paths.','120','22','#d7f09c'],
+ ['Pet Care','Take a dog for a walk','Pick up the lead and take a friendly pup for a loop around the park.','60','20','#ffdaa5'],
+ ['Tutoring','Make fractions click','Help a younger student practise maths with a few examples from their homework.','90','24','#b5dec1'],
+ ['Errands','Pick up the shopping','Collect a prepaid grocery order and bring it to a neighbour.','30','18','#c5ebbe'],
+ ['Tech Help','Set up a printer','Connect a printer to a home computer and show its owner how to print a page.','60','25','#a6dbc9'],
+ ['Snow Help','Clear a path','Shovel fresh snow from the front steps and sprinkle grit on the path.','90','22','#bcf0e7'],
+ ['Babysitting','Plan a story afternoon','Read a favourite book and set up a drawing activity while a parent works nearby.','120','20','#ffe18d']
+];
+function ptPoster(){
+ const pines=(n,y,s)=>Array.from({length:n},(_,i)=>'<use href="#fir" transform="translate('+i*760/(n-1)+' '+(y+30*Math.sin(i*.23))+') scale('+s*(.4+Math.abs(Math.cos(i*23)))+')"/>').join('');
+ return `<svg preserveAspectRatio="xMidYMid slice" class="pt-print" role="img" aria-label="Cable car above a Swiss lakeside town in the Alps" viewBox="0 0 760 800" xmlns="http://www.w3.org/2000/svg">
+ <defs><path id="fir" d="M0 0l-14 29 7-3-12 24 9-3-14 28h19v26H5V75h19L10 47l9 3L7 26l7 3Z"/>
+ <pattern id="lines" width="4" height="6" patternUnits="userSpaceOnUse"><path stroke="#fff" opacity=".35" d="M0 0H4"/></pattern>
+ <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".5" numOctaves="3" stitchTiles="stitch"/></filter></defs>
+ <path fill="var(--sky)" d="M0 0h760v800H0z"/>
+ <circle class="pt-sun" cx="500" cy="280" r="173" fill="var(--sun)"/>
+ <g fill="#fff9dd" class="pt-cloud"><path d="M-45 284l145-13 48-19 115 6-33 10 89 10ZM448 174l100-7 65-22 65 3 20 10 100 5Z"/></g>
+ <path fill="#86b59b" d="M0 325l95-82 87 90 126-113 130 152 90-83 51 18 84-114 97 106v315H0Z"/>
+ <path fill="#fff4d5" d="M0 325l95-82-29 61 31-14-9 44 42-28 25 44-58-19-44 19ZM156 357l152-137-32 80 19-18-11 63 46-85 108 112-96-60-33 60-53-22 8-23ZM550 350l113-157-16 87 28-32 53 96-68-53-44 61 5-39Z"/>
+ <path fill="#488f6e" d="M0 273l90 107 44-13 143 81 91-75 82 35 73-57 46 22 191-90v320H0Z"/>
+ <path fill="url(#lines)" d="M0 273l90 107 44-13 143 81 91-75 82 35 73-57 46 22 191-90v320H0Z"/>
+ <path fill="#143c31" d="M0 404l84-14 200 102 64 3 134-41 41-5 105-55 132-15v187H0Z"/>
+ <path fill="var(--lake)" d="M0 510H760V800H0Z"/>
+ <path fill="#ffeeb8" d="M365 521h264l-99 10 61 5-170 4 60-10ZM410 557h118l-32 8h-78ZM251 592h220l-100 9ZM603 579h119l-107 5Z"/>
+ <g fill="#fff3d9"><path d="M440 614l29-52v52Zm34-35 17 35h-17Z"/><path fill="#11382e" d="M435 618h65l-9 7h-48Z"/></g>
+ <path fill="#377453" d="M0 508l130 29 200 98 216 84 214-123v204H0Z"/>
+ <g fill="#19533f">${pines(31,660,.9)}</g>
+ <g fill="#092f26"><path d="M0 580l208 87 169 82 383-57v110H0Z"/><use href="#fir" transform="translate(40 425) scale(3.1)"/><use href="#fir" transform="translate(118 527) scale(2)"/><use href="#fir" transform="translate(716 465) scale(3)"/><use href="#fir" transform="translate(630 557) scale(2.2)"/></g>
+ <g stroke="#11382e" fill="none" stroke-width="4"><path d="M-20 295 788 12M-20 281 788 -2"/><path d="M510 235q15-8 27 6 5-15 23-17m-1 35q10-9 21 0 5-13 18-11"/></g>
+ <g class="pt-tram"><g transform="translate(228 208)"><path fill="none" stroke="#092f26" stroke-width="11" d="M-32 12 38-13M0 0l-25 62 25 31"/>
+ <path fill="#fb522c" stroke="#092f26" stroke-width="7" d="M-88 98-57 83 57 84 86 98 97 209 58 229H-56l-43-20Z"/>
+ <path fill="#092f26" d="M-87 108h169l8 67-178-1Z"/><path stroke="#fb522c" stroke-width="6" d="M-51 103v77M46 103v77M-4 103v77"/><path fill="#a9d7ed" d="M-79 115h21v42ZM-43 115h30l-30 48ZM3 115h33L3 159Z"/>
+ <path fill="#fff7e8" d="M-7 184H6v10h10v12H6v10H-7v-10h-10v-12h10Z"/></g></g>
+ <path filter="url(#grain)" opacity=".14" d="M0 0h760v800H0Z" pointer-events="none"/></svg>`;
+}
+const ptIcons=[
+'M25 84V48Q16 23 63 13Q76 67 25 67M25 65L53 28M32 58Q48 33 80 46Q75 81 33 72M34 72L65 55',
+'M18 68Q12 56 39 42Q50 33 61 46Q90 69 71 77Q64 81 49 74Q25 86 18 68ZM17 34a7 10 0 1 0 .1 0M36 13a7 10 0 1 0 .1 0M58 13a7 10 0 1 0 .1 0M78 32a7 10 0 1 0 .1 0',
+'M48 79Q30 65 8 70V19Q29 14 48 26Q69 13 88 19V70Q65 66 48 79V26M18 34L36 38M18 46L36 50M59 38L77 34M59 50L77 46',
+'M19 32H77L84 83H12ZM34 44V25a14 14 0 0 1 28 0V44',
+'M14 65V18H82V65ZM14 65L5 77H91L82 65M39 33L28 42L39 51M57 33L68 42L57 51',
+'M48 6V90M11 26L85 70M11 70L85 26M34 15L48 28L62 15M34 81L48 68L62 81M12 42L30 38L28 18M68 78L66 58L84 55M12 55L30 58L28 78M68 18L66 38L84 42',
+'M47 8L74 24L47 40L20 24ZM20 24V54L47 71L74 54V24M47 40V71M10 65L47 88L85 65'];
+ptIcons.push("M48 13V83M13 48H83");
+function ptIcon(i){return '<svg viewBox="0 0 96 96" aria-hidden="true"><path d="'+ptIcons[i]+'" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/></svg>'}
+const ptTimes=['Sat · 10:00','Mon · 16:30','Wed · 15:00','Fri · 16:00','Tue · 17:00','Sun · 10:00','Thu · 16:30'];
+function renderRoadmap(){
+ const stages=[
+  ['Set up your account',
+   'Choose <b>Student account</b> if you’re 13–18. Verify your email, select your age and add your skills. For tutoring, mention the subjects and school years you know best.',
+   'Choose <b>Client account</b> to hire a student. Verify your email, add your area and select the services you need. Choose <b>Other</b> if your task isn’t listed.'],
+  ['Find a time that fits',
+   'Browse <b>Find work</b> for nearby jobs. A Wednesday maths lesson starts at 15:00. Can you get there after school and still make it home on time? Check the duration and pay, too.',
+   'Select <b>Post a job</b>. For example, ask for an hour of help with fractions on Wednesday. Include the area, start time and what to prepare. Set an hourly rate or a fixed fee.'],
+  ['Make a match',
+   'Discuss the plan with a trusted adult. If it works for you, tap <b>Apply</b>. Track the request under <b>Applications</b>. Wait for the parent to accept before making travel plans.',
+   'Open <b>Job requests</b> and read the applicants’ profiles. Look for experience explaining maths. Accept the student who fits the task. <b>Deny</b> closes an application straight away.'],
+  ['Confirm the plan in chat',
+   'Once accepted, open <b>Messages</b>. Ask which exercises to bring and confirm the time, meeting place and final pay. Share the plan with a trusted adult before you go.',
+   'Open the job chat and confirm where you’ll meet, who will be there and how you’ll pay. Share specific meeting details here instead of putting them in the public listing.'],
+  ['Finish the job',
+   'After the lesson, tell the parent what you covered and what needs more practice. Check that you’ve received the agreed pay. The job moves to your completed history once the parent approves it.',
+   'Check how the lesson went and pay the student as agreed. Select <b>Approve completion</b>, then open <b>Completed &amp; cancelled jobs</b> to rate the student from one to five stars.']
+ ];
+ return `<section id="pt-how" aria-labelledby="road-title" data-focus="both">
+ <div class="road-wrap">
+ <small>Getting started &nbsp; / &nbsp; 05 steps</small>
+ <h2 id="road-title">How ParTime works</h2>
+ <p class="road-intro">Follow a Wednesday maths lesson from the first job post to the last question. See what happens on each side of the booking.</p>
+ <div class="road-switch" role="group" aria-label="Show roadmap for">
+ ${[['both','Both sides'],['student','Students'],['parent','Parents']].map(([k,label])=>`<button type="button" data-road="${k}" aria-pressed="${k==='both'}">${label}</button>`).join('')}
+ </div>
+ <ol class="road-list">
+ ${stages.map(([title,student,parent],i)=>`<li>
+ <h3><span aria-hidden="true">0${i+1}</span>${title}</h3>
+ <div class="road-pair">
+ <article class="road-student"><h4>Student</h4><p>${student}</p></article>
+ <article class="road-parent"><h4>Parent <span>· Client</span></h4><p>${parent}</p></article>
+ </div>
+ ${i===3?`<details><summary>What if either of us needs to cancel?</summary><p>Open the accepted job and select <b>Cancel job</b>. Write a short reason without private details, review the message and choose <b>Cancel &amp; send</b>. ParTime closes the booking and sends the other person your reason in the job chat.</p></details>`:''}
+ </li>`).join('')}
+ </ol>
+ <div class="pt-bar"><button class="pt-solid" data-jump="jobs">Explore jobs ↓</button><button data-view="create-account">Create account ↗</button></div>
+ </div></section>`;
 }
 
-function renderHeroScene() {
-  return `
-    <figure class="hero-visual hero-visual--logo" aria-label="ParTime logo">
-      <div class="hero-logo-card">
-        <img class="hero-logo-mark" src="/partime-overlap-logo.svg" alt="ParTime PT logo" />
-      </div>
-    </figure>
-  `;
+function renderLanding(){
+ return `<div class="pt">
+ <section class="pt-intro"><div class="pt-copy">
+ <small>La Châtaigneraie &nbsp; / &nbsp; Ecolint</small>
+ <h1>After school.<br><i>On your time.</i></h1>
+ <p>Find a local job that fits between classes, practice and the rest of your week.</p>
+ <div class="pt-bar"><button class="pt-solid" data-jump="pt-how">How it works ↓</button><button data-view="create-account">Get started ↗</button></div></div>
+ <div class="pt-art">${ptPoster()}<div class="pt-controls"><button id="pt-light">Switch to dusk</button><button id="pt-pause">Pause motion</button></div></div></section>
+ ${renderRoadmap()}
+ <section id="jobs"><small>Explore jobs / Pick a skill</small><h2>What’s your thing?</h2>
+ <div class="pt-grid"><div class="pt-list">${neighbourhoodJobs.map(([name],i)=>`<button data-job="${i}">${ptIcon(i)}${name}<span>↗</span></button>`).join('')}</div>
+ <article id="pt-detail"><div aria-live="polite" id="pt-description"></div><button id="pt-save"></button> <button data-jump="week">View week ↓</button></article></div>
+ <div class="pt-other-tip"><div><h3>Something else?</h3><p>Bike repairs, photography or music lessons? Choose Other in your profile and type in the skills you offer. Clients can post custom jobs too.</p></div><button data-view="create-account">Get started ↗</button></div></section>
+ <section id="week"><small>Schedule builder / Sample jobs</small><h2>Make it fit.</h2><p>Pick the days you have free. These estimates use sample rates. Actual pay may change at the client’s discretion.</p>
+ <div class="pt-week">${[1,4,2,6,3,0,5].map(i=>`<button data-day="${i}"><small>${ptTimes[i]}</small>${ptIcon(i)}<b>${neighbourhoodJobs[i][0]}</b><span>${neighbourhoodJobs[i][3]/60} h</span></button>`).join('')}</div>
+ <div class="pt-bar"><strong id="pt-summary" aria-live="polite"></strong><button id="pt-clear">Clear week</button></div></section>
+ <section id="estimate" class="pt-grid"><div><small>Pay calculator</small><h2>Do the maths.</h2><p id="pt-context"></p><p>These rates are examples. Clients set the actual pay and may change their offer. Confirm the amount before accepting.</p></div>
+ <div class="pt-calc"><label>Hourly rate <output id="pt-rate-label"></output><input id="pt-rate" type="range" min="5" max="60"></label>
+ <label>Time <output id="pt-time-label"></output><input id="pt-time" type="range" min="30" max="300" step="30"></label>
+ <small>Estimated pay</small><strong id="pt-total" aria-live="polite"></strong></div></section>
+ <section id="pt-practice" class="pt-grid"><div><small>Application practice</small><h2>Your first message.</h2><p>Someone needs maths help on Wednesday at 15:00. Which reply would you send?</p></div>
+ <div><button data-reply="0">“Hi, is this still available?”</button><button data-reply="1">“I can do Wednesday at 15:00. I’ve helped my brother with fractions. Which topics should I prepare?”</button><button data-reply="2">“I’m good at maths. When do you need me?”</button><p id="pt-feedback" aria-live="polite">Try a reply to get feedback. Nothing is sent.</p></div></section>
+ <section id="pt-faq"><small>Questions</small><h2>Before you start</h2>
+ ${[['Who can find work here?','ParTime is for students aged 13 to 18 in the Ecolint – La Châtaigneraie community.'],['What if I have no experience?','Start with something you already do for family or friends. Give one specific example and be honest about what you can take on.'],['What should I check before accepting?','Talk through the task, pay, travel and meeting place with a parent or trusted adult. Pass on anything that makes you uncomfortable.'],['Are these real job listings?','The homepage examples are for planning. Sign in to see jobs posted by the community.'],['Is every job paid by the hour?','Clients can offer a fixed amount or an hourly rate. Check the listing before applying.']].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>
+ <section class="pt-end"><h2>Ready when you are.</h2><div class="pt-bar"><button class="pt-solid" data-view="create-account">Create account ↗</button><button data-view="login">Sign in</button><button data-jump="jobs">Back to jobs ↑</button></div></section></div>`;
 }
-
-function renderLanding() {
-  return `
-    <section class="hero-band">
-      <div class="hero-copy">
-        <p class="eyebrow">Friendly part-time help</p>
-        <h1>ParTime</h1>
-        <p class="lede">
-          A trusted local marketplace for the Ecolint – La Châtaigneraie community where students 18 and under can discover and apply for part-time jobs with a softer, friendlier feel.
-        </p>
-        <div class="action-row">
-          <button class="primary" data-view="login">Sign in</button>
-          <button class="secondary" data-view="create-account">Create account</button>
-        </div>
-        <div class="trust-row" aria-label="Marketplace trust notes">
-          <span>Fixed or hourly pay</span>
-          <span>Real-time updates</span>
-          <span>Safe account checks</span>
-        </div>
-      </div>
-      ${renderHeroScene()}
-    </section>
-
-    <section class="section-band">
-      <div class="section-heading">
-        <p class="eyebrow">How it works</p>
-        <h2>Start small, help locally, and build trust fast</h2>
-      </div>
-      <div class="step-story">
-        <article class="step-row">
-          <div class="step-visual step-visual--job" aria-hidden="true">
-            <div class="visual-card visual-card--job">
-              <div class="visual-card__top">
-                <span class="visual-badge visual-badge--green">Post a job</span>
-              </div>
-              <div class="visual-job-card visual-job-card--accent visual-job-card--wide">
-                <strong>Walk the dog after school</strong>
-                <span>3 applicants · CHF 45 · fixed</span>
-              </div>
-              <div class="visual-job-summary">
-                <span>One listing</span>
-                <span>Public feed</span>
-              </div>
-            </div>
-          </div>
-          <div class="step-copy">
-            <span class="number">1</span>
-            <p class="step-kicker">POST A JOB</p>
-            <h3 class="step-title">Turn everyday tasks into easy local help.</h3>
-            <p class="step-note">Post once, set your pay, and let trusted students nearby discover the opportunity right away.</p>
-          </div>
-        </article>
-        <div class="step-connector step-connector--one" aria-hidden="true">
-          <svg viewBox="0 0 900 150" role="presentation">
-            <path pathLength="1" d="M44 24 C126 126 302 116 418 82 C557 42 692 54 822 118"></path>
-            <path pathLength="1" class="connector-arrow" d="M775 112 C802 116 821 118 846 130 C826 105 817 89 812 64"></path>
-          </svg>
-        </div>
-        <article class="step-row step-row--reverse">
-          <div class="step-visual step-visual--apply" aria-hidden="true">
-            <div class="visual-card visual-card--feed">
-              <div class="visual-card__top">
-                <span class="visual-badge visual-badge--green">Find jobs</span>
-              </div>
-              <div class="visual-filter-row">
-                <span class="pill tiny">All</span>
-                <span class="pill tiny">Lawn Care</span>
-                <span class="pill tiny">Pet Care</span>
-                <span class="pill tiny">Tech Help</span>
-              </div>
-              <div class="visual-feed-list">
-                <div class="feed-card-mini">
-                  <div>
-                    <strong>Lawn Care</strong>
-                    <span>Maplewood • 2 hours • $45</span>
-                  </div>
-                </div>
-                <div class="feed-card-mini feed-card-mini--accent">
-                  <div>
-                    <strong>Pet Care</strong>
-                    <span>Cedar Grove • tomorrow • $60</span>
-                  </div>
-                </div>
-                <div class="feed-card-mini">
-                  <div>
-                    <strong>Tutoring</strong>
-                    <span>Remote • after school • $35</span>
-                  </div>
-                </div>
-              </div>
-              <div class="visual-feed-footer"><span>Live feed</span><span>Apply once</span></div>
-            </div>
-          </div>
-          <div class="step-copy">
-            <span class="number">2</span>
-            <p class="step-kicker">FIND WORK</p>
-            <h3 class="step-title">Find work that fits your skills and schedule.</h3>
-            <p class="step-note">Students can browse real local jobs, choose what feels right, and apply in just a tap.</p>
-          </div>
-        </article>
-        <div class="step-connector step-connector--two" aria-hidden="true">
-          <svg viewBox="0 0 900 150" role="presentation">
-            <path pathLength="1" d="M844 22 C756 130 580 114 470 84 C326 44 188 56 72 122"></path>
-            <path pathLength="1" class="connector-arrow" d="M118 114 C92 118 74 121 50 134 C69 107 77 91 81 66"></path>
-          </svg>
-        </div>
-        <article class="step-row">
-          <div class="step-visual step-visual--monitor" aria-hidden="true">
-            <div class="visual-card visual-card--monitor">
-              <div class="monitor-top">
-                <span class="bell-dot"></span>
-                <span>Live updates</span>
-              </div>
-              <div class="visual-monitor-panel visual-monitor-panel--accent">
-                <strong>4.9 / 5</strong>
-                <span>after 5 ratings</span>
-                <div class="monitor-rating">Public rating</div>
-                <span class="monitor-comment">Great communication and careful work.</span>
-              </div>
-              <div class="visual-monitor-list">
-                <span>Job request</span>
-                <span>Accepted</span>
-                <span>Next timed</span>
-              </div>
-              <div class="visual-feed-footer"><span>Activity updates</span><span>Lifetime earnings</span></div>
-            </div>
-          </div>
-          <div class="step-copy">
-            <span class="number">3</span>
-            <p class="step-kicker">STAY IN THE LOOP</p>
-            <h3 class="step-title">Keep every step clear, friendly, and organized.</h3>
-            <p class="step-note">Notifications, ratings, and job updates help everyone feel confident from request to finish.</p>
-          </div>
-        </article>
-      </div>
-
-    </section>
-
-  `;
+let ptMotionPaused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+try{const choice=localStorage.getItem('pt-motion');if(choice!==null)ptMotionPaused=choice==='true'}catch{}
+function bindNeighbourhood(){
+ const root=document.querySelector('.pt');
+ if(!root)return;
+ const get=s=>root.querySelector(s), all=s=>Array.from(root.querySelectorAll(s));
+ all('[data-jump]').forEach(b=>b.onclick=()=>get('#'+b.dataset.jump).scrollIntoView({behavior:ptMotionPaused?'instant':'smooth'}));
+ const rate=get('#pt-rate'),time=get('#pt-time');
+ function total(){
+  get('#pt-rate-label').textContent='CHF '+rate.value;
+  get('#pt-time-label').textContent=time.value/60+' h';
+  get('#pt-total').textContent='CHF '+Number((rate.value*time.value/60).toFixed(2));
+ }
+ rate.oninput=time.oninput=total;
+ const cards=all('[data-job]'),week=new Set(),save=get('#pt-save');
+ let current=1;
+ function syncWeek(){
+  let hours=0,sum=0;
+  for(const i of week){let h=neighbourhoodJobs[i][3]/60;hours+=h;sum+=h*neighbourhoodJobs[i][4]}
+  get('#pt-summary').textContent=hours+' h  /  CHF '+sum;
+  all('[data-day]').forEach(b=>b.setAttribute('aria-pressed',String(week.has(+b.dataset.day))));
+  save.textContent=week.has(current)?'Remove from week −':'Add to week +';
+  save.setAttribute('aria-pressed',String(week.has(current)));
+ }
+ function toggle(i){if(week.has(i))week.delete(i);else week.add(i);syncWeek()}
+ save.onclick=()=>toggle(current);
+ all('[data-day]').forEach(b=>b.onclick=()=>toggle(+b.dataset.day));
+ get('#pt-clear').onclick=()=>{week.clear();syncWeek()};
+ function choose(i){
+  current=i;
+  const [name,title,task,minutes,pay,bg]=neighbourhoodJobs[i];
+  cards.forEach((c,k)=>c.setAttribute('aria-pressed',String(k===i)));
+  get('#pt-detail').style.background=bg;
+  get('#pt-description').innerHTML=`<small>Sample job · ${ptTimes[i]}</small>${ptIcon(i)}<h3>${title}</h3><p>${task}</p><b>${minutes/60} h &nbsp; / &nbsp; CHF ${pay} per hour</b><div class="pt-terms">Example rate only. Clients set their own rates, which may change.</div>`;
+  get('#pt-context').textContent='Starting with the '+name.toLowerCase()+' example.';
+  rate.value=pay;time.value=minutes;total();syncWeek();
+ }
+ cards.forEach((b,i)=>b.onclick=()=>choose(i));choose(1);
+ get('#pt-light').onclick=e=>{e.currentTarget.textContent=root.classList.toggle('dusk')?'Switch to day':'Switch to dusk'};
+ all('[data-reply]').forEach((b,i)=>b.onclick=()=>{
+  all('[data-reply]').forEach(r=>r.setAttribute('aria-pressed',String(r===b)));
+  get('#pt-feedback').textContent=['A friendly start. Add when you’re free and one example of how you can help.','Strong choice. You confirmed the time, gave a relevant example and asked a useful question.','The time is already in the listing. Confirm it works for you and mention a topic you know well.'][i]
+ });
+ const road=get('#pt-how');
+ const choices=all('[data-road]');
+ choices.forEach(button=>button.onclick=()=>{
+  road.dataset.focus=button.dataset.road;
+  choices.forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+ });
+ const pause=get('#pt-pause');
+ function motion(){
+  root.classList.toggle('still',ptMotionPaused);
+  pause.textContent=ptMotionPaused?'Play motion':'Pause motion';
+  pause.setAttribute('aria-pressed',String(ptMotionPaused));
+ }
+ pause.onclick=()=>{ptMotionPaused=!ptMotionPaused;motion()};motion();
 }
 
 function renderLogin() {
@@ -1740,20 +1873,17 @@ function renderLogin() {
   return `
     <section class="auth-layout auth-layout--single auth-layout--login">
       <div class="auth-panel auth-panel--login">
-        <p class="eyebrow">Secure access</p>
+        <p class="eyebrow">La Châtaigneraie / Ecolint</p>
         <h1>Sign in</h1>
-        <p class="muted">Use the same sign-in screen for every account and pick up right where you left off.</p>
+        <p class="muted">Use the email you registered with. Your account opens directly to your student or client dashboard.</p>
         ${loginNotice ? `<div class="form-success">${escapeHtml(loginNotice)}</div>` : ""}
         <form class="stack-form" id="loginForm">
           <label>
             <span>Email</span>
             <input type="email" name="email" placeholder="name@example.com" autocomplete="username" required />
           </label>
-          <label>
-            <span>Password</span>
-            <input type="password" name="password" placeholder="Enter your password" autocomplete="current-password" required />
-          </label>
-          <button class="primary full" type="submit">Submit</button>
+          ${passwordFieldMarkup("password","Password","current-password").replace("At least 8 characters","Enter your password")}
+          <button class="primary full" type="submit">Sign in ↗</button>
         </form>
         <div class="auth-action-stack">
           <button class="secondary full" type="button" data-view="create-account">Create account</button>
@@ -1770,7 +1900,7 @@ function renderForgotPassword() {
   return `
     <section class="auth-layout auth-layout--single auth-layout--login">
       <div class="auth-panel auth-panel--login">
-        <p class="eyebrow">Secure access</p>
+        <p class="eyebrow">La Châtaigneraie / Ecolint</p>
         <h1>Reset password</h1>
         <p class="muted">We’ll send a reset code and let you set a new password for the account that matches your email.</p>
         ${resetNotice ? `<div class="form-success">${escapeHtml(resetNotice)}</div>` : ""}
@@ -1779,7 +1909,7 @@ function renderForgotPassword() {
             <span>Email</span>
             <input type="email" name="email" value="${escapeHtml(resetEmail)}" required />
           </label>
-          <button class="secondary full" type="button" data-action="send-reset-code">Send Reset Link</button>
+          <button class="secondary full" type="button" data-action="send-reset-code">Send reset code</button>
           <label>
             <span>Reset code</span>
             <input type="text" name="resetCode" inputmode="numeric" maxlength="8" placeholder="Enter your code" />
@@ -1808,17 +1938,17 @@ function renderCreateAccount() {
       <div class="auth-panel">
         <p class="eyebrow">New account</p>
         <h1>Create account</h1>
-        <p class="muted">Choose the type of account you want to create. We’ll start with email and password, then verify the account and take you straight to profile setup.</p>
+        <p class="muted">Choose what you want to do. Next, verify your email and set up your profile.</p>
         <div class="account-choices account-choices--stackable">
           <button class="account-card account-card--client" data-view="onboard-client" data-stage="register" type="button">
-            <span class="account-card-label">Client account</span>
-            <strong>Create a client profile</strong>
-            <small>Post jobs, review helpers, and manage payments.</small>
+            <span class="account-card-label">${ptIcon(3)} Client account</span>
+            <strong>Hire a student ↗</strong>
+            <small>Set a rate, compare applications and message the student you choose.</small>
           </button>
           <button class="account-card account-card--worker" data-view="onboard-worker" data-stage="register" type="button">
-            <span class="account-card-label">Student account</span>
-            <strong>Create a student profile</strong>
-            <small>Verify email, add your details, and start applying.</small>
+            <span class="account-card-label">${ptIcon(2)} Student account</span>
+            <strong>Find work ↗</strong>
+            <small>Choose your skills, browse nearby jobs and track your earnings.</small>
           </button>
         </div>
       </div>
@@ -1842,7 +1972,7 @@ function renderClientRegistrationScreen() {
       <div class="section-heading">
         <p class="eyebrow">Client sign up</p>
         <h1>Create your account</h1>
-        <p class="muted">Enter an email and password to get started. We’ll send a verification code right after you submit.</p>
+        <p class="muted">Choose an email you can open now. You’ll need the eight-digit code we send to finish signing up.</p>
       </div>
       <form class="profile-form" id="clientOnboardingForm" data-form="client-register">
         <div class="verification-card">
@@ -1852,11 +1982,11 @@ function renderClientRegistrationScreen() {
           </label>
           ${passwordFieldMarkup("password", "Create password", "new-password")}
           <div class="verification-status">
-            We’ll send a verification code after you submit this form.
+            Already registered? <button class="text-link" type="button" data-view="login">Sign in</button> · <button class="text-link" type="button" data-view="create-account">Change account type</button>
           </div>
         </div>
         <div class="form-actions onboarding-actions">
-          <button class="primary" type="submit">Submit</button>
+          <button class="primary" type="submit">Send verification code ↗</button>
         </div>
       </form>
     </section>
@@ -1871,7 +2001,7 @@ function renderClientVerificationScreen() {
         <div>
           <p class="eyebrow">Client sign up</p>
           <h1>Verify your email</h1>
-          <p class="muted">A verification code has been sent to your email address. Please enter the code below to verify your account.</p>
+          <p class="muted">Enter the eight digits from your email. If they haven’t arrived, check your spam folder or request a new code.</p>
         </div>
         <div class="section-actions">
           <button class="secondary small" type="button" data-view="create-account">Back</button>
@@ -1903,17 +2033,6 @@ function renderClientVerificationScreen() {
   `;
 }
 
-function ageRangeForWorker(age) {
-  const numericAge = Number(age || 0);
-  if (numericAge > 0 && numericAge < 18) return "Under 18";
-  if (numericAge >= 18 && numericAge <= 24) return "18-24";
-  if (numericAge >= 25 && numericAge <= 34) return "25-34";
-  if (numericAge >= 35 && numericAge <= 44) return "35-44";
-  if (numericAge >= 45 && numericAge <= 54) return "45-54";
-  if (numericAge >= 55 && numericAge <= 64) return "55-64";
-  return "65+";
-}
-
 function renderClientDetailsForm() {
   const client = getClient(routeMeta.userId) || getClient() || findUserByEmail(routeMeta.email || "");
   const isProfileEdit = routeMeta.mode === "edit";
@@ -1924,7 +2043,7 @@ function renderClientDetailsForm() {
         <div>
           <p class="eyebrow">Client profile</p>
           <h1>${isProfileEdit ? "Edit your profile" : "Finish your setup"}</h1>
-          <p class="muted">${isProfileEdit ? "Update the details below whenever you want." : "A few quick details help us match you with the right jobs."}</p>
+          <p class="muted">${isProfileEdit ? "Update the details below whenever you want." : "Choose your area and the services you need. Your preferred currency sets the default on new posts."}</p>
         </div>
         <div class="section-actions">
           ${isProfileEdit ? `<button class="secondary small" type="button" data-action="back-from-profile-edit">Back</button>` : ""}
@@ -1932,13 +2051,13 @@ function renderClientDetailsForm() {
       </div>
       <form class="profile-form" id="clientOnboardingForm" data-form="client-details">
         <div class="onboarding-progress" aria-hidden="true">
-          <span class="onboarding-progress__label">Step 2 of 2</span>
+          <span class="onboarding-progress__label">Profile details</span>
           <div class="onboarding-progress__track"><span class="onboarding-progress__bar" style="width:100%"></span></div>
         </div>
         <div class="form-grid onboarding-grid">
           <label>
             <span>Preferred name</span>
-            <input type="text" name="name" placeholder="First Last" value="${routeMeta.mode === "edit" ? escapeHtml(client.name) : escapeHtml(onboarding.preferredName || "")}" required />
+            <input type="text" name="name" placeholder="First Last" value="${escapeHtml(onboarding.preferredName || client.name || "")}" required />
           </label>
           <label>
             <span>Last name</span>
@@ -1975,8 +2094,9 @@ function renderClientDetailsForm() {
         </div>
         <fieldset>
           <legend>Services you are interested in</legend>
-          <div class="check-grid">${serviceCheckboxes(client.typicalServices)}</div>
+          <div class="check-grid">${serviceCheckboxes(client.typicalServices,true)}</div>
         </fieldset>
+        ${ptCustomEditor(client.typicalServices)}
         <label>
           <span>About you</span>
           <textarea name="about" rows="3" placeholder="Tell helpers a little about your household and what you need">${escapeHtml(onboarding.about || "")}</textarea>
@@ -2005,7 +2125,7 @@ function renderWorkerRegistrationScreen() {
       <div class="section-heading">
         <p class="eyebrow">Student sign up</p>
         <h1>Create your account</h1>
-        <p class="muted">Enter an email and password to get started. We’ll send a verification code right after you submit.</p>
+        <p class="muted">Choose an email you can open now. You’ll need the eight-digit code we send to finish signing up.</p>
       </div>
       <form class="profile-form" id="workerOnboardingForm" data-form="worker-register">
         <div class="verification-card">
@@ -2015,11 +2135,11 @@ function renderWorkerRegistrationScreen() {
           </label>
           ${passwordFieldMarkup("password", "Create password", "new-password")}
           <div class="verification-status">
-            We’ll send a verification code after you submit this form.
+            Already registered? <button class="text-link" type="button" data-view="login">Sign in</button> · <button class="text-link" type="button" data-view="create-account">Change account type</button>
           </div>
         </div>
         <div class="form-actions onboarding-actions">
-          <button class="primary" type="submit">Submit</button>
+          <button class="primary" type="submit">Send verification code ↗</button>
         </div>
       </form>
     </section>
@@ -2034,7 +2154,7 @@ function renderWorkerVerificationScreen() {
         <div>
           <p class="eyebrow">Student sign up</p>
           <h1>Verify your email</h1>
-          <p class="muted">A verification code has been sent to your email address. Please enter the code below to verify your account.</p>
+          <p class="muted">Enter the eight digits from your email. If they haven’t arrived, check your spam folder or request a new code.</p>
         </div>
         <div class="section-actions">
           <button class="secondary small" type="button" data-view="create-account">Back</button>
@@ -2076,7 +2196,7 @@ function renderWorkerDetailsForm() {
         <div>
           <p class="eyebrow">Student profile</p>
           <h1>${isProfileEdit ? "Edit your profile" : "Finish your setup"}</h1>
-          <p class="muted">${isProfileEdit ? "Update the details below whenever you want." : "A few quick details help us match you with the right jobs."}</p>
+          <p class="muted">${isProfileEdit ? "Update the details below whenever you want." : "Choose your area and skills to highlight matching jobs. Leave contact details and your exact address out of your bio."}</p>
         </div>
         <div class="section-actions">
           ${isProfileEdit ? `<button class="secondary small" type="button" data-action="back-from-profile-edit">Back</button>` : ""}
@@ -2084,7 +2204,7 @@ function renderWorkerDetailsForm() {
       </div>
       <form class="profile-form" id="workerOnboardingForm" data-form="worker-details">
         <div class="onboarding-progress" aria-hidden="true">
-          <span class="onboarding-progress__label">Step 2 of 2</span>
+          <span class="onboarding-progress__label">Profile details</span>
           <div class="onboarding-progress__track"><span class="onboarding-progress__bar" style="width:100%"></span></div>
         </div>
         <div class="worker-profile-row">
@@ -2101,10 +2221,10 @@ function renderWorkerDetailsForm() {
               <input type="text" name="name" placeholder="First Last" value="${routeMeta.mode === "edit" ? escapeHtml(worker.name) : escapeHtml(onboarding.preferredName || "")}" required />
             </label>
             <label>
-              <span>Age range</span>
-              <select name="ageRange" required>
-                <option value="">Choose one</option>
-                ${AGE_RANGE_OPTIONS.map((option) => `<option value="${escapeHtml(option.value)}" ${String(onboarding.ageRange || ageRangeForWorker(worker.age)) === option.value ? "selected" : ""}>${escapeHtml(option.label)}</option>`).join("")}
+              <span>Age</span>
+              <select name="age" required>
+                <option value="">Choose your age</option>
+                ${WORKER_AGES.map(n=>`<option value="${n}" ${!onboarding.ageRange && Number(worker.age)===n?'selected':''}>${n}</option>`).join('')}
               </select>
             </label>
             <label>
@@ -2141,20 +2261,10 @@ function renderWorkerDetailsForm() {
           <legend>Services offered</legend>
           <div class="check-grid">${serviceCheckboxes(worker.services, true)}</div>
         </fieldset>
-        <div class="more-service-card" ${hasOtherService(worker.services) ? "" : "hidden"}>
-          <h3>More service</h3>
-          <label>
-            <span>Write another job or service you can offer</span>
-            <textarea
-              name="customService"
-              rows="3"
-              placeholder="Write another service, such as car washing or party setup"
-            >${escapeHtml(customServicesValue(worker.services))}</textarea>
-          </label>
-        </div>
+        ${ptCustomEditor(worker.services)}
         <label>
-          <span>Certifications and skills</span>
-          <input type="text" name="certifications" value="${escapeHtml(worker.certifications.join(", "))}" required />
+          <span>Certifications and skills (optional)</span>
+          <input type="text" name="certifications" value="${escapeHtml(worker.certifications.join(", "))}" />
         </label>
         <div class="form-actions">
           <button class="primary" type="submit">${isProfileEdit ? "Save changes" : "Finish setup"}</button>
@@ -2169,30 +2279,32 @@ function renderClientDashboard() {
   const clientJobs = state.jobs
     .filter((job) => job.clientId === client.id)
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  const activeJobs = clientJobs.filter((job) => job.status !== "Completed");
+  const activeJobs = clientJobs.filter(job=>!["Completed","Canceled"].includes(job.status));
+  const past=clientJobs.filter(job=>["Completed","Canceled"].includes(job.status));
   const clientNotifications = buildClientNotifications(client);
   const clientUnreadCount = clientNotifications.filter((item) => item.unread).length;
 
   return `
     <section class="dashboard-shell">
-      <div class="dashboard-heading">
+      <div class="dashboard-heading"><div class="pt-ridge" aria-hidden="true">${ptPoster()}</div>
         <div>
           <p class="eyebrow">Client dashboard</p>
           <h1>Welcome, ${escapeHtml(client.name)}</h1>
-          <p>${escapeHtml(client.location)} jobs and live requests. Language: ${escapeHtml(languageDisplay(client.languages || client.language))}.</p>
+          <p>${escapeHtml(client.location)} · ${activeJobs.length} active posts · ${clientJobs.reduce((n,j)=>n+j.applications.filter(a=>a.status==="Applied").length,0)} pending requests</p>
         </div>
       <div class="dashboard-actions">
           <button class="icon-button" type="button" data-action="open-messages" aria-label="Open messages">
-            💬
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4zM7 9h10M7 12h7"/></svg>
           </button>
           <button class="icon-button" type="button" data-action="open-notifications" aria-label="Client notifications">
-            🔔
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-5V9a6 6 0 0 0-12 0v3ZM10 20q2 3 4 0"/></svg>
             ${clientUnreadCount ? `<span class="icon-badge">${clientUnreadCount}</span>` : ""}
           </button>
           <button class="secondary" data-view="onboard-client" data-stage="details" data-mode="edit">Edit profile</button>
         </div>
       </div>
 
+      ${ptDashIntro(true)}
       <section class="dashboard-section">
         <div class="panel-heading">
           <h2>Active job posts</h2>
@@ -2209,19 +2321,21 @@ function renderClientDashboard() {
             <h2>Post a job</h2>
             <span class="pill">Public feed</span>
           </div>
-          <form class="stack-form" id="postJobForm">
+          <p class="pt-note">Include the task and start time in the title. Use messages for the exact meeting point once you’ve chosen a student.</p><form class="stack-form" id="postJobForm">
             <label>
               <span>Title</span>
               <input type="text" name="title" placeholder="Example: Walk the dog after school" required />
             </label>
             <label class="themed-select-label">
               <span>Job type</span>
-              <select name="category" required>${categoryOptions("Lawn Care")}</select>
+              <select name="category" required>${categoryOptions("Lawn Care")}<option value="__other__">Other</option></select>
+            </label>
+            <label hidden><span>Job type</span><input name="otherJob" maxlength="60" placeholder="For example, bike repairs" disabled>
             </label>
             <div class="form-grid compact">
               <label>
                 <span>Date</span>
-                <input type="date" name="date" min="${TODAY}" value="2026-07-10" required />
+                <input type="date" name="date" min="${postingDate()}" value="${postingDate()}" required />
               </label>
               <label>
                 <span>Pay type</span>
@@ -2247,7 +2361,7 @@ function renderClientDashboard() {
               <input type="checkbox" name="negotiable" />
               <span>Negotiable</span>
             </label>
-            <button class="primary full" type="submit">Post job</button>
+            <output id="pt-price" aria-live="polite"></output><button class="primary full" type="submit">Post job</button>
           </form>
         </section>
 
@@ -2258,7 +2372,8 @@ function renderClientDashboard() {
           </div>
           ${renderClientRequestInbox(clientJobs)}
         </section>
-      </section>
+      </div>
+      ${past.length?`<section class="dashboard-section"><div class="panel-heading"><h2>Completed &amp; cancelled jobs</h2></div><div class="job-list">${past.map(renderClientJobCard).join("")}</div></section>`:''}
     </section>
   `;
 }
@@ -2292,6 +2407,7 @@ function renderClientRequestInbox(clientJobs) {
                 ${profileButton(worker)}
                 <span>${escapeHtml(job.title)} • ${escapeHtml(job.category)}</span>
                 <small>Requested ${formatNotificationTime(application.appliedAt)}</small>
+                <button class="cancel-job" type="button" data-deny="${escapeHtml(job.id)}" data-worker="${escapeHtml(worker.id)}">Deny</button>
               </div>
             </article>
           `
@@ -2308,7 +2424,7 @@ function renderClientJobCard(job) {
     <article class="job-card ${statusClass(job.status)}">
       <div class="job-topline">
         <div>
-          <h3>${escapeHtml(job.title)}</h3>
+          <div class="pt-category">${ptIcon(categories.includes(job.category)?categories.indexOf(job.category):7)}</div><h3>${escapeHtml(job.title)}</h3>
           <div class="chip-row">
             <span class="chip blue">${escapeHtml(job.category)}</span>
             <span class="chip">${formatDate(job.date)}</span>
@@ -2328,10 +2444,11 @@ function renderClientJobCard(job) {
               ${renderAvatar(acceptedWorker)}
               <div>
                 ${profileButton(acceptedWorker)}
-                <span>${job.status === "Completed" ? "Completed this job" : "Accepted and in progress"}</span>
+                <span>${job.status === "Canceled" ? "Booking cancelled" : job.status === "Completed" ? "Completed this job" : "Accepted and in progress"}</span>
                 <small>${escapeHtml(ratingSummary(acceptedWorker))}</small>
               </div>
               <div class="accepted-strip__actions">
+                ${cancelLink(job)}
                 ${
                   job.status === "In Progress"
                     ? `<button class="primary small" data-action="complete-job" data-job-id="${job.id}">Approve completion</button>`
@@ -2381,8 +2498,8 @@ function renderRatingPanel(job, worker) {
         ${[1, 2, 3, 4, 5]
           .map(
             (stars) => `
-              <button class="star-button" data-action="rate-worker" data-job-id="${job.id}" data-worker-id="${worker.id}" data-stars="${stars}">
-                ${escapeHtml(starsText(stars))}
+              <button type="button" aria-label="Rate ${stars} out of 5" class="star-button" data-action="rate-worker" data-job-id="${job.id}" data-worker-id="${worker.id}" data-stars="${stars}">
+                ${stars} ★
               </button>
             `
           )
@@ -2400,7 +2517,7 @@ function renderApplicationRow(job, application) {
   const worker = getWorker(application.workerId);
   const client = getClient(job.clientId);
   const canAccept = job.status === "Open" && application.status === "Applied";
-  const nextTimed = alreadyNextTimed(worker, client.id, job.id);
+
   const canMessage = Boolean(job.acceptedWorkerId === worker.id || application.status === "Accepted");
   return `
     <div class="application-row">
@@ -2412,9 +2529,7 @@ function renderApplicationRow(job, application) {
       </div>
       <span class="pill">${escapeHtml(application.status)}</span>
       <div class="application-actions">
-        <button class="secondary small" data-action="next-time" data-job-id="${job.id}" data-worker-id="${worker.id}" ${nextTimed ? "disabled" : ""}>
-          ${nextTimed ? "Next Timed" : "Next Time"}
-        </button>
+        ${canAccept?`<button class="cancel-job" type="button" data-deny="${escapeHtml(job.id)}" data-worker="${escapeHtml(worker.id)}">Deny</button>`:''}
         ${
           canMessage
             ? `<button class="secondary small" type="button" data-action="open-conversation" data-job-id="${escapeHtml(job.id)}">Message</button>`
@@ -2431,13 +2546,13 @@ function renderWorkerDashboard() {
   const applications = getApplicationsForWorker(worker.id);
   const inProgress = state.jobs.filter((job) => job.status === "In Progress" && job.acceptedWorkerId === worker.id);
   const feedJobs = getFilteredFeedJobs(worker.id);
-  const nextTimes = worker.nextTimes || [];
+
   const workerNotifications = buildWorkerNotifications(worker);
   const workerUnreadCount = workerNotifications.filter((item) => item.unread).length;
 
   return `
     <section class="dashboard-shell">
-      <div class="dashboard-heading">
+      <div class="dashboard-heading"><div class="pt-ridge" aria-hidden="true">${ptPoster()}</div>
         <div class="worker-heading">
           ${renderAvatar(worker, "large")}
           <div>
@@ -2449,17 +2564,18 @@ function renderWorkerDashboard() {
         </div>
         <div class="dashboard-actions">
           <button class="icon-button" type="button" data-action="open-messages" aria-label="Open messages">
-            💬
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4zM7 9h10M7 12h7"/></svg>
           </button>
           <button class="icon-button" type="button" data-action="open-notifications" aria-label="Student notifications">
-            🔔
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-5V9a6 6 0 0 0-12 0v3ZM10 20q2 3 4 0"/></svg>
             ${workerUnreadCount ? `<span class="icon-badge">${workerUnreadCount}</span>` : ""}
           </button>
+          <button class="secondary" data-action="open-profile" data-worker-id="${escapeHtml(worker.id)}">View profile</button>
           <button class="secondary" data-view="onboard-worker" data-stage="details" data-mode="edit">Edit profile</button>
         </div>
       </div>
 
-      <div class="metric-grid">
+      ${ptDashIntro(false)}<div class="metric-grid">
         <article class="metric-card">
           <span>Lifetime earned</span>
           <strong>${formatTotals(workerEarningsTotals(worker.id))}</strong>
@@ -2473,11 +2589,12 @@ function renderWorkerDashboard() {
           <strong>${inProgress.length}</strong>
         </article>
         <article class="metric-card">
-          <span>Next Timed</span>
-          <strong>${nextTimes.length}</strong>
+          <span>Completed</span>
+          <strong>${applications.filter(({job})=>job.status==="Completed"&&job.acceptedWorkerId===worker.id).length}</strong>
         </article>
       </div>
 
+      ${inProgress.length ? `<div class="pt-upcoming"><h2>Coming up</h2>${inProgress.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(j=>`<div><strong>${escapeHtml(j.title)}</strong><span>${formatDate(j.date)}</span><button class="secondary small" data-action="open-conversation" data-job-id="${escapeHtml(j.id)}">Message ↗</button>${cancelLink(j)}</div>`).join("")}</div>`:""}
       ${helperNotice ? `<div class="notice-banner">${escapeHtml(helperNotice)}</div>` : ""}
 
       <section class="dashboard-section">
@@ -2487,7 +2604,7 @@ function renderWorkerDashboard() {
             <span>${feedJobs.length} matching jobs</span>
           </div>
         </div>
-        <div class="feed-toolbar">
+        <p class="pt-note">A strong match means the job is in your area and uses a skill on your profile. Hourly totals are estimates.</p><div class="feed-toolbar">
           <label>
             <span>Search</span>
             <input type="search" id="jobSearch" value="${escapeHtml(helperSearch)}" placeholder="Search title, type, or location" />
@@ -2495,7 +2612,7 @@ function renderWorkerDashboard() {
           <label class="themed-select-label">
             <span>Filter category</span>
             <select id="jobFilter">
-              <option value="All">All categories</option>
+              <option value="All">All categories</option><option value="__other__" ${helperFilter==="__other__"?"selected":""}>Other jobs</option>
               ${categories
                 .map(
                   (category) => `
@@ -2507,7 +2624,7 @@ function renderWorkerDashboard() {
           </label>
         </div>
         <div class="job-grid">
-          ${feedJobs.map((job) => renderWorkerJobCard(job, worker)).join("") || renderEmpty("No open jobs match this filter.")}
+          ${feedJobs.map((job) => renderWorkerJobCard(job, worker)).join("") || renderEmpty("No jobs to show. Try a different category or check back for new posts.")}
         </div>
       </section>
 
@@ -2516,7 +2633,7 @@ function renderWorkerDashboard() {
           <h2>My applications</h2>
           <span>${applications.length} total</span>
         </div>
-        <div class="timeline-list">
+        <p class="pt-note">Check your application status here. Once accepted, use Message to confirm the details.</p><div class="timeline-list">
           ${
             applications
               .map(
@@ -2525,7 +2642,7 @@ function renderWorkerDashboard() {
                     <span class="timeline-dot ${statusClass(job.status)}"></span>
                     <div>
                       <strong>${escapeHtml(job.title)}</strong>
-                      <span>${escapeHtml(job.status)}. ${escapeHtml(job.category)}. ${escapeHtml(paymentLabel(job))}</span>
+                      <span>${escapeHtml(job.status==="Canceled" && job.acceptedWorkerId===worker.id?"Cancelled":job.status === "Completed" && job.acceptedWorkerId === worker.id ? "Completed" : application.status)}. ${escapeHtml(job.category)}. ${escapeHtml(paymentLabel(job))}</span>
                       <small>Applied ${dateTimeLabel(application.appliedAt)}</small>
                     </div>
                     ${
@@ -2541,32 +2658,6 @@ function renderWorkerDashboard() {
         </div>
       </section>
 
-      <section class="dashboard-section">
-        <div class="panel-heading">
-          <h2>Next Timed</h2>
-          <span>${nextTimes.length} total</span>
-        </div>
-        <div class="timeline-list">
-          ${
-            nextTimes
-              .map((item) => {
-                const client = getClient(item.clientId);
-                const job = state.jobs.find((jobItem) => jobItem.id === item.jobId);
-                return `
-                  <article class="timeline-item">
-                    <span class="timeline-dot completed"></span>
-                    <div>
-                      <strong>${escapeHtml(client.name)} Next Timed you</strong>
-                      <span>${escapeHtml(job?.title || "Future work")}</span>
-                      <small>${dateTimeLabel(item.createdAt)}</small>
-                    </div>
-                  </article>
-                `;
-              })
-              .join("") || renderEmpty("When a client taps Next Time, it will appear here.")
-          }
-        </div>
-      </section>
     </section>
   `;
 }
@@ -2617,8 +2708,8 @@ function renderMessagesView() {
       <div class="section-heading section-heading--with-actions">
         <div>
           <p class="eyebrow">Messages</p>
-          <h1>Private job chat</h1>
-          <p class="muted">Only the client and the accepted student can see these conversations.</p>
+          <h1>Messages</h1>
+          <p class="muted">Chat opens when an application is accepted. Confirm the time, task and pay here before the job starts.</p>
         </div>
         <div class="section-actions">
           <button class="secondary small" type="button" data-action="go-back-from-messages">Back</button>
@@ -2674,7 +2765,7 @@ function renderMessagesView() {
                       <span>${escapeHtml(job?.title || "Accepted job")} · ${escapeHtml(job?.category || "")}</span>
                     </div>
                   </div>
-                  <span class="pill">${escapeHtml(job?.status || "Open")}</span>
+                  <div class="booking-controls"><span class="pill">${escapeHtml(job?.status || "Open")}</span>${cancelLink(job)}</div>
                 </div>
                 <div class="message-stream" aria-live="polite">
                   ${
@@ -2683,8 +2774,8 @@ function renderMessagesView() {
                           .map((message) => {
                             const sentByMe = message.senderId === session.id;
                             return `
-                              <article class="message-bubble ${sentByMe ? "sent" : "received"}">
-                                <p>${escapeHtml(message.content)}</p>
+                              <article class="message-bubble ${String(message.id).startsWith('cancel_')?'booking-notice':''} ${sentByMe ? "sent" : "received"}">
+                                <p>${escapeHtml(ptCleanChat(message.content))}</p>
                                 <small>${escapeHtml(dateTimeLabel(message.createdAt))}</small>
                               </article>
                             `;
@@ -2700,11 +2791,12 @@ function renderMessagesView() {
                 <form class="message-composer" data-conversation-id="${escapeHtml(activeConversation.id)}" id="messageForm">
                   <label>
                     <span>Message</span>
-                    <textarea name="message" rows="3" placeholder="Write a private message">${escapeHtml(messageDrafts[activeConversation.id] || "")}</textarea>
+                    <textarea name="message" rows="3" aria-describedby="languageHint" placeholder="Write a message">${escapeHtml(messageDrafts[activeConversation.id] || "")}</textarea>
                   </label>
+                  <div role="status" id="languageHint" hidden></div>
                   ${messageSendError ? `<div class="form-error">${escapeHtml(messageSendError)}</div>` : ""}
                   <div class="message-composer__actions">
-                    <span class="muted">Enter sends the message. Shift + Enter makes a new line.</span>
+                    <span class="muted">Keep it respectful. Swearing is filtered. Shift + Enter adds a line.</span>
                     <button class="primary" type="submit" ${messageSendBusy ? "disabled" : ""}>${messageSendBusy ? "Sending..." : "Send"}</button>
                   </div>
                 </form>
@@ -2725,7 +2817,7 @@ function getFilteredFeedJobs(workerId) {
   const normalizedSearch = helperSearch.trim().toLowerCase();
   return state.jobs
     .filter((job) => job.status === "Open")
-    .filter((job) => helperFilter === "All" || job.category === helperFilter)
+    .filter((job) => helperFilter === "All" || (helperFilter==="__other__"?!categories.includes(job.category):job.category===helperFilter))
     .filter((job) => {
       if (!normalizedSearch) return true;
       const client = getClient(job.clientId);
@@ -2740,14 +2832,14 @@ function getFilteredFeedJobs(workerId) {
 function renderWorkerJobCard(job, worker) {
   const client = getClient(job.clientId);
   const application = job.applications.find((item) => item.workerId === worker.id);
-  const isSuggested = worker.services.includes(job.category) && worker.location === job.location;
+  const isSuggested = worker.services.some(s=>s.toLowerCase()===job.category.toLowerCase()) && worker.location === job.location;
   const hasConflict = !application && sameDayConflict(worker.id, job);
 
   return `
     <article class="job-card feed-card">
       <div class="job-topline">
         <div>
-          <h3>${escapeHtml(job.title)}</h3>
+          <div class="pt-category">${ptIcon(categories.includes(job.category)?categories.indexOf(job.category):7)}</div><h3>${escapeHtml(job.title)}</h3>
           <div class="chip-row">
             <span class="chip blue">${escapeHtml(job.category)}</span>
             <span class="chip">${formatDate(job.date)}</span>
@@ -3209,7 +3301,7 @@ function bindClientOnboarding() {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const formData = new FormData(form);
-    const services = formData.getAll("services");
+    const services = ptCustomList(formData);
     if (!services.length) {
       showFormError(form, "Please choose at least one service.");
       return;
@@ -3243,7 +3335,7 @@ function bindClientOnboarding() {
     draft.preferredCurrency = String(formData.get("preferredCurrency") || "CHF");
     draft.languages = normalizeLanguages(formData.getAll("languages"));
     draft.language = languageDisplay(draft.languages);
-    draft.typicalServices = formData.getAll("services");
+    draft.typicalServices = services;
     setOnboardingComplete(draft, {
       preferredName,
       surname,
@@ -3276,10 +3368,6 @@ function bindWorkerOnboarding() {
   const preview = document.querySelector(".photo-uploader img");
   const worker = getWorker(routeMeta.userId) || getWorker() || findUserByEmail(routeMeta.email || "");
   if (stage === "details") attachPostalLocalityLookup(form);
-  const serviceOtherCheckbox = document.querySelector("input[name='services'][value='__other__']");
-  const customServiceCard = document.querySelector(".more-service-card");
-  const customServiceInput = document.querySelector("textarea[name='customService']");
-
   const syncDraftWorker = (formData) => {
     const nextEmail = normalizeEmail(formData.get("email"));
     if (nextEmail && worker.email !== nextEmail) {
@@ -3387,21 +3475,6 @@ function bindWorkerOnboarding() {
     return;
   }
 
-  const toggleCustomServiceCard = () => {
-    if (!customServiceCard) return;
-    const hasOther = Boolean(serviceOtherCheckbox?.checked);
-    const hasCustomValue = Boolean(String(customServiceInput?.value || "").trim());
-    customServiceCard.hidden = !(hasOther || hasCustomValue);
-  };
-
-  document.querySelectorAll("input[name='services']").forEach((checkbox) => {
-    checkbox.addEventListener("change", toggleCustomServiceCard);
-  });
-  if (customServiceInput) {
-    customServiceInput.addEventListener("input", toggleCustomServiceCard);
-  }
-  toggleCustomServiceCard();
-
   if (photoInput && preview) {
     photoInput.addEventListener("change", () => {
       const file = photoInput.files[0];
@@ -3422,28 +3495,11 @@ function bindWorkerOnboarding() {
       showFormError(form, "Please choose at least one language.");
       return;
     }
-    const selectedServices = formData.getAll("services");
-    const customService = String(formData.get("customService") || "").trim();
-    if (selectedServices.includes("__other__") && !customService) {
-      showFormError(form, "Please write the service you mean by Other.");
-      return;
-    }
-
+    const selectedServices = ptCustomList(formData);
+    if(!selectedServices.length){showFormError(form,"Choose a service or enter a skill under Other.");return}
     const draft = syncDraftWorker(formData);
-    const ageRange = String(formData.get("ageRange") || "");
-    if (!ageRange) {
-      showFormError(form, "Please choose your age range.");
-      return;
-    }
-    const ageMap = {
-      "Under 18": 17,
-      "18-24": 18,
-      "25-34": 25,
-      "35-44": 35,
-      "45-54": 45,
-      "55-64": 55,
-      "65+": 65
-    };
+    const age=Number(formData.get("age"));
+    if(!WORKER_AGES.includes(age)){showFormError(form,"Select your age, from 13 to 18.");return}
     const postalCode = sanitizeOnboardingText(formData.get("postalCode"));
     const country = sanitizeOnboardingText(formData.get("country")) || "Switzerland";
     let locality = sanitizeOnboardingText(formData.get("locality"));
@@ -3467,24 +3523,14 @@ function bindWorkerOnboarding() {
     const commitWorker = (photo) => {
       draft.name = sanitizeOnboardingText(formData.get("name"));
       draft.phone = sanitizeOnboardingText(formData.get("phone"));
-      draft.age = ageMap[ageRange] || 17;
+      draft.age = age;
       draft.country = country;
       draft.location = locality;
       draft.school = sanitizeOnboardingText(formData.get("school"));
       draft.language = languageDisplay(normalizeLanguages(formData.getAll("languages")));
       draft.languages = normalizeLanguages(formData.getAll("languages"));
       draft.bio = sanitizeOnboardingText(formData.get("bio"));
-      draft.services = formData
-        .getAll("services")
-        .filter((service) => service !== "__other__")
-        .concat(
-          formData
-            .get("customService")
-            .split(/[,\n]/)
-            .map((item) => item.trim())
-            .filter(Boolean)
-        )
-        .filter((item, index, list) => list.indexOf(item) === index);
+      draft.services = selectedServices;
       draft.certifications = formData
         .get("certifications")
         .split(",")
@@ -3493,7 +3539,7 @@ function bindWorkerOnboarding() {
       if (photo) draft.photo = photo;
       setOnboardingComplete(draft, {
         preferredName: draft.name,
-        ageRange,
+        age, ageRange:undefined,
         country,
         postalCode,
         locality,
@@ -3521,6 +3567,7 @@ function bindWorkerOnboarding() {
 }
 
 function showFormError(form, message) {
+  if(/(service|skill|other)/i.test(message)){const d=form.querySelector(".more-service-card")?.closest("details");if(d)d.open=true}
   const existing = form.querySelector(".form-error");
   if (existing) existing.remove();
   form.querySelectorAll(".field-error").forEach((field) => {
@@ -3542,6 +3589,7 @@ function showFormError(form, message) {
     focusTarget?.focus();
     return;
   }
+  if(form.querySelector('.profile-group')){const err=form.querySelector('.form-error');err.tabIndex=-1;err.focus();return}
   const focusTarget = form.querySelector('input[name="email"], input[name="name"], input[name="surname"]') || form.querySelector("input, textarea, select");
   focusTarget?.focus();
 }
@@ -3552,11 +3600,20 @@ function bindClientDashboard() {
     const formData = new FormData(event.currentTarget);
     const client = getClient();
     const payType = formData.get("payType");
+    let category=formData.get('category');
+    if(category==='__other__'){
+      const typed=String(formData.get('otherJob')||'').trim().replace(/\s+/g,' ');
+      if(!typed||['__other__','other','all'].includes(typed.toLowerCase())){
+        const field=event.currentTarget.elements.otherJob;
+        field.setCustomValidity('Enter a specific job type, such as bike repairs.');field.reportValidity();return;
+      }
+      category=categories.find(c=>c.toLowerCase()===typed.toLowerCase())||typed;
+    }
     const newJob = {
       id: `j${Date.now()}`,
       clientId: client.id,
       title: formData.get("title").trim(),
-      category: formData.get("category"),
+      category,
       date: formData.get("date"),
       pay: Number(formData.get("pay")),
       payType,
@@ -3578,12 +3635,13 @@ function bindClientDashboard() {
       const job = state.jobs.find((item) => item.id === button.dataset.jobId);
       const worker = getWorker(button.dataset.workerId);
       const session = readSession();
+      if(!job||job.status!=="Open"||job.clientId!==session?.id||!job.applications.some(a=>a.workerId===worker.id&&a.status==="Applied")||bookingBusy)return;
       job.status = "In Progress";
       job.acceptedWorkerId = worker.id;
       const conversation = ensureConversationForJob(job);
       job.applications = job.applications.map((application) => ({
         ...application,
-        status: application.workerId === worker.id ? "Accepted" : "Not selected",
+        status: application.workerId === worker.id ? "Accepted" : application.status==="Denied"?"Denied":"Not selected",
         acceptedAt: application.workerId === worker.id ? new Date().toISOString() : application.acceptedAt
       }));
       saveState();
@@ -3599,6 +3657,7 @@ function bindClientDashboard() {
     button.addEventListener("click", () => {
       const job = state.jobs.find((item) => item.id === button.dataset.jobId);
       const worker = getWorker(job.acceptedWorkerId);
+      if(bookingBusy||job.status!=="In Progress"||job.clientId!==readSession()?.id)return;
       job.status = "Completed";
       job.completedAt = new Date().toISOString();
       saveState();
@@ -3628,21 +3687,6 @@ function bindClientDashboard() {
     });
   });
 
-  document.querySelectorAll("[data-action='next-time']").forEach((button) => {
-    button.addEventListener("click", () => {
-      const job = state.jobs.find((item) => item.id === button.dataset.jobId);
-      const worker = getWorker(button.dataset.workerId);
-      worker.nextTimes = worker.nextTimes || [];
-      if (alreadyNextTimed(worker, job.clientId, job.id)) return;
-      worker.nextTimes.unshift({
-        clientId: job.clientId,
-        jobId: job.id,
-        createdAt: new Date().toISOString()
-      });
-      saveState();
-      render();
-    });
-  });
 }
 
 function bindWorkerDashboard() {
@@ -3705,8 +3749,18 @@ function bindMessagesView() {
 
   const textarea = form.querySelector("textarea[name='message']");
   if (!textarea) return;
-
+  const checkChat=()=>{
+    const blocked=ptSwear(textarea.value);
+    const hint=form.querySelector('#languageHint');
+    hint.hidden=!blocked;
+    hint.textContent=blocked?'Please rephrase your message without swearing. Your draft is still here.':'';
+    textarea.setAttribute('aria-invalid',String(blocked));
+    form.querySelector('button[type="submit"]').disabled=blocked||messageSendBusy;
+    return !blocked;
+  };
+  checkChat();
   textarea.addEventListener("input", () => {
+    checkChat();
     messageDrafts[conversationId] = textarea.value;
   });
 
@@ -3719,7 +3773,7 @@ function bindMessagesView() {
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (messageSendBusy) return;
+    if (messageSendBusy || !checkChat()) return;
     const content = textarea.value.trim();
     if (!content) {
       messageSendError = "Write a message first.";
