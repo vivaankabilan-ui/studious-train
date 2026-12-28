@@ -773,6 +773,7 @@ async function loadState(db) {
   const updatedAt = latestTimestamp(
     ...users.results.map((row) => row.updated_at),
     ...jobs.results.map((row) => row.updated_at),
+    ...applicationRows.results.map(row=>row.responded_at||row.applied_at),
     ...conversationRows.results.map((row) => row.updated_at || row.created_at),
     ...messageRows.results.map((row) => row.created_at),
     ...activities.results.map((row) => row.created_at)
@@ -793,6 +794,28 @@ async function loadState(db) {
   };
 }
 
+// One conditional insert makes concurrent applications independent of browser snapshots.
+async function applyToJob(db,request){
+  const {jobId,workerId}=await request.json();
+  if(typeof jobId!=="string"||typeof workerId!=="string"||!jobId||!workerId)
+    return jsonResponse({error:"Invalid application."},{status:400});
+  const id=safeId("app",jobId+"_"+workerId);
+  const now=new Date().toISOString();
+  const insert=db.prepare(`INSERT INTO job_applications
+    (id,job_id,worker_id,status,amount_offered,currency,pay_type,client_note,worker_note,applied_at)
+    SELECT ?,j.id,w.user_id,'applied',j.pay_amount,j.currency,j.pay_type,'','',?
+    FROM jobs j JOIN worker_profiles w ON w.user_id=?
+    WHERE j.id=? AND j.status='open' AND w.age BETWEEN 13 AND 18
+    AND NOT EXISTS (SELECT 1 FROM job_applications a JOIN jobs b ON b.id=a.job_id
+      WHERE a.worker_id=w.user_id AND (a.job_id=j.id OR
+       (a.status IN ('applied','accepted') AND b.status IN ('open','in_progress') AND b.job_date=j.job_date)))`)
+    .bind(id,now,workerId,jobId);
+  const receipt=db.prepare(`SELECT applied_at FROM job_applications WHERE job_id=? AND worker_id=? AND status='applied'`).bind(jobId,workerId);
+  const [,saved]=await db.batch([insert,receipt]);
+  const appliedAt=saved.results[0]?.applied_at;
+  return appliedAt?jsonResponse({jobId,workerId,appliedAt}):jsonResponse({error:"Application unavailable. Refresh and check the job."},{status:409});
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   if (!env.DB) {
@@ -800,6 +823,13 @@ export async function onRequest(context) {
   }
 
   try {
+    if(request.method==="HEAD"){
+      const r=await env.DB.prepare(`SELECT count(*) AS n,max(applied_at) AS a,max(responded_at) AS r,
+        (SELECT count(*) FROM jobs) AS jobs,(SELECT count(*) FROM jobs WHERE status='open') AS openJobs,
+        (SELECT count(*) FROM jobs WHERE status='in_progress') AS active FROM job_applications`).first();
+      return new Response(null,{headers:{"Cache-Control":"no-store","X-Job-Revision":[r.n,r.a,r.r,r.jobs,r.openJobs,r.active].join("|")}});
+    }
+    if(request.method==="PATCH")return await applyToJob(env.DB,request);
     await ensureMessagingTables(env.DB);
     await ensureNotificationTables(env.DB);
 
@@ -830,6 +860,12 @@ export async function onRequest(context) {
       }
       // Refuse stale snapshots that would undo a previously saved decision.
       const currentJobs=new Map((state.jobs||[]).map(j=>[j.id,j]));
+      const existing=await env.DB.prepare("SELECT job_id,worker_id,status FROM job_applications").all();
+      for(const row of existing.results){
+        const match=currentJobs.get(row.job_id)?.applications?.find(a=>a.workerId===row.worker_id);
+        if(!match||(row.status==="accepted"&&!["Accepted","Canceled"].includes(match.status)))
+          return jsonResponse({error:"Requests changed. Refresh before saving."},{status:409});
+      }
       const prior=await env.DB.prepare("SELECT id AS job_id, NULL AS worker_id FROM jobs WHERE status='canceled' UNION ALL SELECT job_id,worker_id FROM job_applications WHERE status='denied'").all();
       for(const row of prior.results){
         const incoming=currentJobs.get(row.job_id);
