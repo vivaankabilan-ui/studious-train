@@ -149,34 +149,6 @@ let messageSendBusy = false;
 let messageSendError = "";
 let saveQueue = Promise.resolve();
 
-function stateTimestamp(candidate) {
-  if (!candidate) return 0;
-  const raw = candidate.updatedAt || candidate.savedAt || candidate.lastSavedAt || "";
-  const time = Date.parse(raw);
-  return Number.isFinite(time) ? time : 0;
-}
-
-function stateSize(candidate) {
-  if (!candidate) return 0;
-  const jobs = Array.isArray(candidate.jobs) ? candidate.jobs.length : 0;
-  const clients = candidate.clients ? Object.keys(candidate.clients).length : 0;
-  const workers = candidate.workers ? Object.keys(candidate.workers).length : 0;
-  const conversations = Array.isArray(candidate.conversations) ? candidate.conversations.length : 0;
-  const messages = Array.isArray(candidate.messages) ? candidate.messages.length : 0;
-  return jobs + clients + workers + conversations + messages;
-}
-
-function chooseBestState(remoteState, localState) {
-  if (remoteState && localState) {
-    const remoteTime = stateTimestamp(remoteState);
-    const localTime = stateTimestamp(localState);
-    if (remoteTime !== localTime) {
-      return remoteTime > localTime ? remoteState : localState;
-    }
-    return stateSize(remoteState) >= stateSize(localState) ? remoteState : localState;
-  }
-  return remoteState || localState || null;
-}
 
 function hashPassword(password, salt = "") {
   const input = `${salt}:${password}`;
@@ -560,17 +532,9 @@ function conversationIdForJob(jobId) {
 
 function readNotificationSeenAt(role, userId) {
   const user = role === "client" ? getClient(userId) : role === "worker" ? getWorker(userId) : null;
-  const raw = user?.notificationSeenAt || "";
-  if (raw) {
-    const parsed = Date.parse(raw);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  try {
-    const legacy = localStorage.getItem(`partime-notification-seen-${role}-${userId}`);
-    return legacy ? Number(legacy) || 0 : 0;
-  } catch {
-    return 0;
-  }
+  const saved=Date.parse(user?.notificationSeenAt)||0;
+  try{return Math.max(saved,Number(localStorage.getItem(`partime-notification-seen-${role}-${userId}`))||0)}
+  catch{return saved}
 }
 
 function writeNotificationSeenAt(role, userId, value = new Date().toISOString()) {
@@ -579,9 +543,8 @@ function writeNotificationSeenAt(role, userId, value = new Date().toISOString())
   const timestamp = new Date(value).toISOString();
   if (user.notificationSeenAt === timestamp) return timestamp;
   user.notificationSeenAt = timestamp;
-  void saveState();
   try {
-    localStorage.removeItem(`partime-notification-seen-${role}-${userId}`);
+    localStorage.setItem(`partime-notification-seen-${role}-${userId}`,String(Date.parse(timestamp)));
   } catch {
     // ignore
   }
@@ -829,36 +792,116 @@ function markConversationRead(conversationId) {
   return true;
 }
 
-function syncMessagesPolling() {
-  const shouldPoll = view === "messages";
-  if (!shouldPoll && messagesPollingTimer) {
-    clearInterval(messagesPollingTimer);
-    messagesPollingTimer = null;
-    return;
-  }
-  if (shouldPoll && !messagesPollingTimer) {
-    messagesPollingTimer = window.setInterval(async () => {
-      if(bookingBusy||document.querySelector(".booking-dialog"))return;
-      const latest = await loadState();
-      if(bookingBusy||document.querySelector(".booking-dialog"))return;
-      if (!latest) return;
-      const currentStamp = JSON.stringify({
-        conversations: state.conversations,
-        messages: state.messages,
-        updatedAt: state.updatedAt
-      });
-      const latestStamp = JSON.stringify({
-        conversations: latest.conversations || [],
-        messages: latest.messages || [],
-        updatedAt: latest.updatedAt
-      });
-      if (currentStamp !== latestStamp) {
-        state = latest;
-        normalizeMessagingState();
-        render();
+let refreshInFlight=false, activeWrites=0, changeNumber=0;
+let lastCheck="", lastScreen="";
+function sessionKey(s){return s ? s.role+":"+s.id : ""}
+function useServerState(data){
+  const session=readSession();
+  if(session?.role==="client")data.selectedClientId=session.id;
+  if(session?.role==="worker")data.selectedWorkerId=session.id;
+  state=data;
+  normalizeMessagingState();
+  try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state))}catch{}
+}
+async function readServerState(){
+  const response=await fetch(API_STATE_ENDPOINT,{signal:AbortSignal.timeout(12000),cache:"no-store",headers:{Accept:"application/json"}});
+  if(!response.ok)throw Error("Refresh failed");
+  const data=(await response.json()).state;
+  if(!data?.clients||!data.workers||!Array.isArray(data.jobs))throw Error("Incomplete response");
+  return data;
+}
+function showSyncStatus(message){
+  const status=document.getElementById("request-status");
+  if(status)status.textContent=message;
+}
+function refreshBlocked(){
+  return document.hidden||activeWrites||bookingBusy||messageSendBusy||profileModalWorkerId||
+    document.querySelector(".booking-dialog")||document.querySelector(".rating-panel textarea")?.value;
+}
+async function refreshRequests(force=false){
+  const session=readSession(),screen=view,version=changeNumber;
+  if(!session||refreshInFlight||refreshBlocked())return;
+  const relevant=screen==="notifications"||screen==="client-dashboard"||screen==="worker-dashboard"||screen==="messages";
+  if(!relevant)return;
+  refreshInFlight=true;
+  const stale=()=>screen!==view||version!==changeNumber||refreshBlocked()||sessionKey(session)!==sessionKey(readSession());
+  try{
+    let stamp="";
+    if(screen!=="messages"){
+      const check=await fetch(API_STATE_ENDPOINT,{method:"HEAD",signal:AbortSignal.timeout(10000),cache:"no-store"});
+      if(stale())return;
+      stamp=check.headers.get("X-Job-Revision")||"";
+      if(!force&&stamp&&stamp===lastCheck)return;
+    }
+    const data=await readServerState();
+    if(stale()||!(session.role==="client"?data.clients:data.workers)[session.id])return;
+    const digest=s=>JSON.stringify([s.jobs.map(j=>[j.id,j.status,j.acceptedWorkerId,j.applications.map(a=>[a.workerId,a.status,a.appliedAt,a.respondedAt])]),s.messages,s.conversations]);
+    const changed=digest(data)!==digest(state);
+    if(changed){
+      const form=document.getElementById("postJobForm");
+      const focused=document.activeElement;
+      const editing=form?.contains(focused);
+      const fields=[...(form?.elements||[])].filter(f=>f.name).map(f=>[f.name,f.value,f.checked]);
+      const selection=editing?[focused.selectionStart,focused.selectionEnd]:null;
+      if(!editing&&focused?.matches('input,textarea,select'))return;
+      if([...document.querySelectorAll('.rating-panel textarea')].some(f=>f.value))return;
+      const draft=document.getElementById("messageForm")?.querySelector('textarea');
+      if(draft?.value)return;
+      useServerState(data);
+      render();
+      const next=document.getElementById("postJobForm");
+      if(next){
+        for(const [name,value,checked] of fields){
+          const field=next.elements.namedItem(name);
+          if(field){field.value=value;if(field.type==="checkbox")field.checked=checked}
+        }
+        next.elements.category.dispatchEvent(new Event("change",{bubbles:true}));
+        if(editing){
+          const input=next.elements.namedItem(focused.name);
+          input?.focus({preventScroll:true});
+          if(selection[0]!=null)input?.setSelectionRange(...selection);
+        }
       }
-    }, 6000);
-  }
+    }
+    lastCheck=stamp;
+    showSyncStatus(changed?"Requests updated":force?"You’re up to date":"Checking automatically");
+  }catch{
+    lastCheck="";
+    if(!stale())showSyncStatus("Couldn’t refresh requests. Retrying…");
+  }finally{refreshInFlight=false}
+}
+function syncMessagesPolling(){
+  const key=view+sessionKey(readSession());
+  if(lastScreen===key)return;
+  lastScreen=key;lastCheck="";
+  clearInterval(messagesPollingTimer);
+  if(!["client-dashboard","worker-dashboard","notifications","messages"].includes(view))return;
+  messagesPollingTimer=window.setInterval(()=>refreshRequests(),6000);
+  queueMicrotask(()=>refreshRequests(true));
+}
+window.addEventListener("focus",()=>refreshRequests(true));
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshRequests(true)});
+
+async function submitApplication(job,worker){
+  const session=readSession();
+  if(session?.role!=="worker"||session.id!==worker.id||job.status!=="Open")throw Error("Invalid job");
+  activeWrites++;changeNumber++;
+  try{
+    await saveQueue;
+    const response=await fetch(API_STATE_ENDPOINT,{
+      signal:AbortSignal.timeout(15000),method:"PATCH",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({jobId:job.id,workerId:worker.id})
+    });
+    if(!response.ok)throw Error("Could not apply");
+    const result=await response.json();
+    if(result.workerId!==worker.id||result.jobId!==job.id||!result.appliedAt)throw Error("No receipt");
+    if(sessionKey(session)!==sessionKey(readSession()))return;
+    const current=state.jobs.find(j=>j.id===job.id);
+    if(current&&!current.applications.some(a=>a.workerId===worker.id)){
+      current.applications.push({workerId:worker.id,amount:job.pay,currency:job.currency,payType:job.payType,status:"Applied",appliedAt:result.appliedAt});
+    }
+    helperNotice="Application sent. The client can review it in Job requests.";
+  }finally{activeWrites--;lastCheck=""}
 }
 
 let state = createDefaultState();
@@ -872,40 +915,13 @@ function loadLocalState() {
   }
 }
 
-async function loadState() {
-  let remoteState = null;
-  let localState = null;
-  try {
-    const response = await fetch(API_STATE_ENDPOINT, {
-      headers: {
-        Accept: "application/json"
-      }
-    });
-    if (response.ok) {
-      const payload = await response.json();
-      remoteState = payload && payload.state ? payload.state : null;
-    }
-  } catch (error) {
-    // Fall back to local storage below.
-  }
-
-  localState = loadLocalState();
-  const chosenState = chooseBestState(remoteState, localState);
-  if (chosenState) {
-    state = chosenState;
-    normalizeMessagingState();
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // ignore
-    }
-    return state;
-  }
-
-  return createDefaultState();
+async function loadState(){
+  try{useServerState(await readServerState());return state}
+  catch{return loadLocalState()||createDefaultState()}
 }
 
 async function saveState() {
+  changeNumber++;activeWrites++;lastCheck="";
   state.updatedAt = new Date().toISOString();
   normalizeMessagingState();
   const snapshot = JSON.stringify(state);
@@ -925,7 +941,7 @@ async function saveState() {
         body: snapshot
       })
     )
-    .catch(() => false);
+    .catch(() => false).finally(()=>{activeWrites--});
 
   return saveQueue;
 }
@@ -1641,7 +1657,6 @@ function renderNotificationsView() {
   }
 
   const returnTo = routeMeta.returnTo || pathForView(session.role === "client" ? "client-dashboard" : "worker-dashboard", {});
-  writeNotificationSeenAt(session.role, session.id);
   const notifications = session.role === "client" ? buildClientNotifications(getClient(session.id)) : buildWorkerNotifications(getWorker(session.id));
 
   return `
@@ -2290,7 +2305,7 @@ function renderClientDashboard() {
         <div>
           <p class="eyebrow">Client dashboard</p>
           <h1>Welcome, ${escapeHtml(client.name)}</h1>
-          <p>${escapeHtml(client.location)} · ${activeJobs.length} active posts · ${clientJobs.reduce((n,j)=>n+j.applications.filter(a=>a.status==="Applied").length,0)} pending requests</p>
+          <p aria-live="polite">${escapeHtml(client.location)} · ${activeJobs.length} active posts · ${clientJobs.reduce((n,j)=>n+j.applications.filter(a=>a.status==="Applied").length,0)} pending requests</p>
         </div>
       <div class="dashboard-actions">
           <button class="icon-button" type="button" data-action="open-messages" aria-label="Open messages">
@@ -2368,8 +2383,9 @@ function renderClientDashboard() {
         <section class="panel">
           <div class="panel-heading">
             <h2>Job requests</h2>
-            <span class="pill">Client inbox</span>
+            <button type="button" id="refresh-requests" class="secondary small">Refresh requests</button>
           </div>
+          <p class="pt-note" role="status" id="request-status">Checking automatically</p>
           ${renderClientRequestInbox(clientJobs)}
         </section>
       </div>
@@ -2398,7 +2414,6 @@ function renderClientRequestInbox(clientJobs) {
   return `
     <div class="request-list request-list--compact">
       ${requests
-        .slice(0, 5)
         .map(
           ({ job, application, worker }) => `
             <article class="request-item">
@@ -2931,7 +2946,6 @@ function bindCommonEvents() {
       if (!session) return;
       const returnTo = pathForView(view, routeMeta);
       routeMeta = { returnTo };
-      writeNotificationSeenAt(session.role, session.id);
       navigate("notifications", { returnTo });
     });
   });
@@ -3595,7 +3609,8 @@ function showFormError(form, message) {
 }
 
 function bindClientDashboard() {
-  document.querySelector("#postJobForm").addEventListener("submit", (event) => {
+  document.getElementById("refresh-requests").onclick=()=>refreshRequests(true);
+  document.querySelector("#postJobForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const client = getClient();
@@ -3625,17 +3640,27 @@ function bindClientDashboard() {
       createdAt: new Date().toISOString(),
       applications: []
     };
-    state.jobs.unshift(newJob);
-    saveState();
+    const form=event.currentTarget;
+    const submit=form.querySelector('[type=submit]');
+    submit.disabled=true;
+    try{await commitDecision(()=>state.jobs.unshift(newJob))}
+    catch{
+      submit.disabled=false;
+      showFormError(form,"Job not confirmed. Refresh requests and retry before sharing it.");
+      return;
+    }
     render();
   });
 
   document.querySelectorAll("[data-action='accept-application']").forEach((button) => {
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
       const job = state.jobs.find((item) => item.id === button.dataset.jobId);
       const worker = getWorker(button.dataset.workerId);
       const session = readSession();
       if(!job||job.status!=="Open"||job.clientId!==session?.id||!job.applications.some(a=>a.workerId===worker.id&&a.status==="Applied")||bookingBusy)return;
+      let conversation;
+      try{
+        conversation=await commitDecision(()=>{
       job.status = "In Progress";
       job.acceptedWorkerId = worker.id;
       const conversation = ensureConversationForJob(job);
@@ -3644,7 +3669,13 @@ function bindClientDashboard() {
         status: application.workerId === worker.id ? "Accepted" : application.status==="Denied"?"Denied":"Not selected",
         acceptedAt: application.workerId === worker.id ? new Date().toISOString() : application.acceptedAt
       }));
-      saveState();
+      return conversation;
+        });
+      }catch{
+        button.textContent="Refresh requests and retry";
+        await refreshRequests(true);
+        return;
+      }
       if (session && session.role === "client" && conversation) {
         navigate("messages", { conversationId: conversation.id, returnTo: "/client" });
         return;
@@ -3709,7 +3740,7 @@ function bindWorkerDashboard() {
   });
 
   document.querySelectorAll("[data-action='apply-job']").forEach((button) => {
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
       const job = state.jobs.find((item) => item.id === button.dataset.jobId);
       const worker = getWorker();
       const alreadyApplied = job.applications.some((application) => application.workerId === worker.id);
@@ -3720,17 +3751,14 @@ function bindWorkerDashboard() {
         return;
       }
 
-      helperNotice = "";
-      job.applications.push({
-        workerId: worker.id,
-        amount: job.pay,
-        currency: job.currency,
-        payType: job.payType,
-        status: "Applied",
-        appliedAt: new Date().toISOString()
-      });
-      saveState();
-      render();
+      button.disabled=true;
+      button.textContent="Sending…";
+      try{await submitApplication(job,worker)}
+      catch{helperNotice="Application not confirmed. Check your connection and try again."}
+      if(view==="worker-dashboard"&&readSession()?.id===worker.id){
+        render();
+        document.querySelector(".notice-banner")?.scrollIntoView({block:"nearest"});
+      }
     });
   });
 }
